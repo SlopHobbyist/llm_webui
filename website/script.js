@@ -204,7 +204,14 @@
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days <= 7 ? 'Last 7 days' : 'Older';
   }
 
+  /* The open chat's name, at the top of the page and on the browser's tab. */
+  function showTitle() {
+    find('[data-title]').textContent = chat.title || 'New chat';
+    document.title = chat.title || 'LLM WebUI';
+  }
+
   function drawChats() {
+    showTitle();
     if (renaming) return;
     var focused = list.contains(document.activeElement) && document.activeElement.closest('.talk-chat');
     var focusedId = focused && focused.dataset.id;
@@ -280,6 +287,7 @@
         try {
           var target = await fetchChat(about.id);
           target.title = title;
+          showTitle();
           await save(target);
         } catch (error) { fail(error); }
       } else {

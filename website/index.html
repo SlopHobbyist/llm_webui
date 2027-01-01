@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>LLM WebUI</title>
 <meta name="description" content="Chat panel for the local models in LM Studio.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e2021'/%3E%3Cpath d='M6 8h20v13H14l-5 5v-5H6z' fill='%232196f3'/%3E%3Cpath d='M10 12h12v2H10zM10 16h8v2h-8z' fill='%231e2021'/%3E%3C/svg%3E">
-<!-- Dark only. The kit would put back a theme stored by another page on this
-     address, so that is dropped before the kit's script runs. -->
-<script>try{localStorage.removeItem('design-language-theme')}catch(e){}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e2021'/%3E%3Cpath d='M6 8h20v13H14l-5 5v-5H6z' fill='%232196f3'/%3E%3Cpath d='M10 12h12v2H10zM10 16h8v2h-8z' fill='%231e2021'/%3E%3C/svg%3E">
+<!-- Dark only. The kit applies the theme it finds in storage, which another
+     page on this address may have set, so its answer is put back. -->
+<meta name="color-scheme" content="dark">
+<script>new MutationObserver(()=>{const root=document.documentElement;if(root.dataset.theme!=='dark')root.dataset.theme='dark'}).observe(document.documentElement,{attributeFilter:['data-theme']})</script>
 <!-- Puts the divider where the visitor dragged it, before first paint.
      script.js stores the position. -->
 <script>try{const width=parseFloat(localStorage.getItem('llm-list-width'));if(width)document.documentElement.style.setProperty('--list',width+'px')}catch(e){}</script>
@@ -35,6 +36,8 @@
 <a class="skip-link" href="#main">Skip to content</a>
 
 <main class="app" id="main" tabindex="-1" data-tabs>
+  <h1 class="visually-hidden">LLM WebUI</h1>
+  <noscript><p>LLM WebUI needs JavaScript to run.</p></noscript>
 
   <div class="banner" role="alert" data-offline hidden>
     <svg class="icon text-primary" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#cloud_off"/></svg>
@@ -42,10 +45,13 @@
     <div class="banner-actions"><button class="button button-text" type="button">Retry</button></div>
   </div>
 
-  <div class="tabs app-tabs" role="tablist" aria-label="Tools">
-    <button class="tab" type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="true">Chat</button>
-    <button class="tab" type="button" role="tab" id="tab-models" aria-controls="panel-models" aria-selected="false">Models</button>
-    <button class="tab" type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
+  <div class="head">
+    <div class="tabs app-tabs" role="tablist" aria-label="Tools">
+      <button class="tab" type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="true">Chat</button>
+      <button class="tab" type="button" role="tab" id="tab-models" aria-controls="panel-models" aria-selected="false">Models</button>
+      <button class="tab" type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
+    </div>
+    <h2 class="head-title text-heading-3 text-truncate" data-title></h2>
   </div>
 
   <!-- ============================================================= Chat -->
@@ -53,7 +59,7 @@
   <div class="tab-panel talk" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" data-view="chat">
     <section class="talk-list" aria-label="Chats">
       <div class="talk-list-bar">
-        <button class="button button-filled button-lg" type="button" data-new><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#add"/></svg> New chat</button>
+        <button class="button" type="button" data-new><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#add"/></svg> New chat</button>
         <button class="button button-icon talk-narrow" type="button" aria-label="Back to the chat" title="Back to the chat" data-view-to="chat"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
       </div>
       <div class="search">
