@@ -1,0 +1,3 @@
+[submodule "vendored/web-design-wavefront"]
+	path = vendored/web-design-wavefront
+	url = https://github.com/SlopHobbyist/web-design-wavefront

@@ -1,8 +1,10 @@
-# Generator WebUI
+# LLM WebUI
 
 ## About
 
 Simple webui for "lm studio". For local use over LAN.
+
+It has chats with any model in LM Studio: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab loads and unloads models and sets their context length.
 
 ## Running
 
@@ -13,10 +15,26 @@ Simple webui for "lm studio". For local use over LAN.
    ```
 
    If you already cloned it without the submodule, run `git submodule update --init` in it.
+2. Start the server in [LM Studio](https://lmstudio.ai/), in its Developer tab. It needs LM Studio 0.4 or later.
+3. Run `python backend/server.py` and open http://localhost:8001/. It needs Python 3.11 or later and nothing else.
+
+To use it from another device, open port 8001 at this computer's address. LM Studio itself does not have to be reachable from there, since this server passes everything on.
 
 ## Settings
 
-## Forge extensions
+If LM Studio is not on port 1234 of the same computer, copy `config.example.toml` to `config.toml` and change it there. Start the server again afterwards.
+
+| Setting | What it is | Default |
+| --- | --- | --- |
+| `lmstudio` | The address of LM Studio's server | `http://127.0.0.1:1234` |
+| `chats` | The folder that chats are saved in | `chats`, in this repository |
+| `port` | The port for this page | `8001` |
+
+`--lmstudio`, `--chats` and `--port` do the same for one run.
+
+## Chats
+
+Each chat is a JSON file in the `chats` folder, with its images inside it. All devices share them, and there is no password: anyone who can open the page can read, change and delete every chat.
 
 ## Licenses
 

@@ -1,0 +1,11 @@
+# Copy this file to config.toml and change what differs on your computer. A line
+# that starts with # is not in use, and shows the default.
+
+# The address of LM Studio's server, which its Developer tab shows.
+#lmstudio = 'http://127.0.0.1:1234'
+
+# The folder that chats are saved in. By default, "chats" beside this file.
+#chats = 'D:\chats'
+
+# The port for this page.
+#port = 8001

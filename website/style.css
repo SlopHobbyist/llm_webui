@@ -1,0 +1,225 @@
+/* Layout for the chat page. Everything visual comes from the Wavefront kit; this
+   file only arranges its components and reads its tokens. */
+
+:root {
+  /* What the kit's text fields come to: one line of text and their padding. */
+  --field-height: 45px;
+  /* The chat list's width. Dragging the divider changes it, and script.js reads
+     the two limits: --main-min is for the chat beside it. */
+  --list: 260px;
+  --list-min: 180px;
+  --main-min: 380px;
+  --options: 320px;
+  /* How wide a line of a chat gets. */
+  --column: 820px;
+}
+
+/* --- Tabs ----------------------------------------------------------------- */
+.app { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.app:focus { outline: none; }
+.app-tabs { flex: none; margin-inline: var(--size-gutter); }
+.app-tabs > .tab { flex: none; }
+.app > .banner { flex: none; }
+
+/* The window does not scroll. The log does, so the composer stays in sight. */
+/* The kit's script makes room for a scrollbar inline. */
+html { overflow-y: hidden; padding-right: 0 !important; }
+body.page { height: 100dvh; min-height: 0; }
+
+/* --- Chat: the list, the chat, the options --------------------------------- */
+.talk { display: flex; flex: 1 1 auto; min-height: 0; padding: var(--space-4) var(--size-gutter) var(--size-gutter); }
+.talk-list { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; min-height: 0; }
+.talk-list-bar { display: flex; gap: var(--space-2); }
+.talk-list-bar > [data-new] { flex: 1 1 auto; }
+/* The fills a field has on a card. On the bare page the kit's are too faint. */
+.talk-list > .search,
+.models-bar > .search { background: var(--step-3); }
+.talk-list > .search { flex: none; }
+.talk-list > .search:focus-within,
+.models-bar > .search:focus-within { background: var(--step-4); }
+/* The margin and padding cancel out. They leave room for the focus ring, which a
+   scroller would cut off. */
+.talk-chats { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: -4px; padding: 4px; }
+.talk-when { padding: var(--space-3) var(--space-3) var(--space-1); font-size: var(--type-caption-size); color: var(--color-on-surface-faint); }
+.talk-when:first-child { padding-top: 0; }
+.talk-chat { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
+.talk-chat > .nav-item { flex: 1 1 auto; min-width: 0; border: 0; background: none; font-family: inherit; text-align: start; }
+.talk-chat > .nav-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-chat:hover,
+.talk-chat:focus-within { background: var(--color-surface-sunken); }
+.talk-chat.is-open { background: var(--color-primary-soft); }
+.talk-chat.is-open > .nav-item { color: var(--color-on-surface); }
+.talk-chat > .button-icon { display: none; flex: none; }
+.talk-chat:hover > .button-icon,
+.talk-chat:focus-within > .button-icon,
+.talk-chat.is-open > .button-icon { display: inline-flex; }
+.talk-chat > .input { min-height: var(--size-touch); }
+.talk-chat > .spinner { flex: none; margin-right: var(--space-2); }
+
+.talk-main { flex: 1 1 0; min-width: 0; height: auto; }
+.chat-header > .select { flex: 1 1 auto; min-width: 0; text-overflow: ellipsis; }
+.chat-header > .button { flex: none; }
+.chat-header > .button-outlined { min-height: var(--field-height); }
+.talk-scroll { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.talk-scroll > .chat-log { min-width: 0; }
+.talk-scroll > .chat-log:focus-visible { outline-offset: -2px; }
+.talk-column { display: flex; flex-direction: column; gap: var(--space-5); width: 100%; max-width: var(--column); margin-inline: auto; }
+.talk-empty { margin: auto; }
+.talk-down {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  translate: -50% 0;
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-4);
+}
+
+/* --- Messages -------------------------------------------------------------- */
+.said { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.said > .message-bubble { max-width: 85%; font-size: var(--type-body-size); white-space: pre-wrap; background: var(--color-primary-soft); border-radius: var(--radius-lg); border-end-end-radius: 0; }
+.said-with { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); max-width: 85%; }
+.said-with > img { display: block; max-width: 100%; max-height: 220px; border-radius: var(--radius-md); }
+
+.reply { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.reply-wait { display: flex; align-items: center; gap: var(--space-3); }
+.reply-thinking { border-radius: var(--radius-md); }
+.reply-thinking > .panel-summary { min-height: var(--size-control); padding: 0 var(--space-3); font-family: inherit; font-size: var(--type-body-2-size); font-weight: var(--weight-medium); color: var(--color-on-surface-muted); border-radius: inherit; }
+.reply-thinking > .panel-summary { gap: var(--space-2); }
+.reply-thinking > .panel-content { max-height: 320px; padding: var(--space-1) var(--space-3) var(--space-3); overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); min-height: var(--size-control); }
+.reply-tools > .text-caption { margin-inline-start: var(--space-2); font-variant-numeric: tabular-nums; }
+.reply-which { display: inline-flex; align-items: center; font-size: var(--type-caption-size); font-variant-numeric: tabular-nums; color: var(--color-on-surface-muted); }
+/* Quiet until they are wanted, except below the last message. */
+@media (hover: hover) {
+  .talk-column > :not(:last-child) > .reply-tools { opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+  .talk-column > :hover > .reply-tools,
+  .talk-column > :focus-within > .reply-tools { opacity: 1; }
+}
+.edit { display: flex; flex-direction: column; gap: var(--space-2); align-self: stretch; }
+.edit > .textarea { max-height: 60dvh; }
+.edit-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+
+/* What Markdown becomes. The kit's article sizes are too large for a chat. */
+.reply-text { max-width: none; overflow-wrap: anywhere; line-height: 1.6; }
+.reply-text > * + *,
+.reply-text :is(li, blockquote) > * + * { margin-top: var(--space-3); }
+.reply-text :is(p, ul, ol) { color: inherit; }
+.reply-text li + li { margin-top: var(--space-1); }
+.reply-text li > :is(ul, ol) { margin-top: var(--space-1); }
+.reply-text li.is-task { list-style: none; }
+.reply-text li.is-task > input { float: left; margin: .3em .5em 0 -1.4em; }
+.reply-text > [class^="reply-heading"] { margin-top: var(--space-5); }
+.reply-text > [class^="reply-heading"]:first-child { margin-top: 0; }
+.reply-text .reply-heading-1 { font-size: var(--type-heading-2-size); }
+.reply-text .reply-heading-2 { font-size: 1.125rem; }
+.reply-text .reply-heading-3 { font-size: var(--type-heading-3-size); }
+.reply-text .reply-heading-4 { font-size: var(--type-subtitle-size); }
+.reply-text hr { margin-block: var(--space-4); }
+.reply-text .blockquote { font-size: inherit; font-style: normal; }
+.reply-text .table { width: auto; min-width: 50%; }
+.reply-text .table :is(th, td) { overflow-wrap: normal; }
+.reply-code { border-radius: var(--radius-md); background: var(--color-surface); overflow: hidden; }
+.reply-code-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-control); padding-inline-start: var(--space-4); }
+.reply-code > .code-block { padding-top: 0; border-radius: 0; background: none; overflow-wrap: normal; }
+
+.reply-math { overflow-x: auto; overflow-y: hidden; padding-block: var(--space-1); }
+math { font-size: 1.1em; }
+.tex-left mtd { text-align: start; }
+.tex-boxed { padding: var(--space-1) var(--space-2); border: var(--border-width) solid var(--color-border-loud); }
+
+/* --- Composer --------------------------------------------------------------- */
+.talk-composer { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.talk-composer.is-dragover { background: var(--color-primary-soft); }
+.talk-write { display: flex; align-items: flex-end; gap: var(--space-2); }
+.talk-write > .textarea { flex: 1 1 auto; min-width: 0; min-height: var(--field-height); max-height: 40dvh; overflow-y: auto; }
+.talk-write > .button { flex: none; min-height: var(--field-height); }
+.talk-composer > [data-usage] { padding-inline: var(--space-2); font-variant-numeric: tabular-nums; }
+.talk-composer > [data-usage]:empty { display: none; }
+.talk-attached { display: flex; flex-wrap: wrap; gap: var(--space-2); max-height: 132px; overflow-y: auto; }
+.attached { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 240px; min-height: var(--size-touch); padding-inline: var(--space-3); border-radius: var(--radius-sm); background: var(--color-surface-sunken); font-size: var(--type-body-2-size); }
+.attached > img { width: 36px; height: 36px; margin-inline-start: calc(var(--space-2) * -1); object-fit: cover; border-radius: var(--radius-xs); }
+.attached > .button { margin-inline-end: calc(var(--space-3) * -1); }
+
+/* --- Options ---------------------------------------------------------------- */
+.talk-options { flex: 0 0 var(--options); min-height: 0; margin-inline-start: var(--space-5); }
+.talk-fields { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-4); min-height: 0; padding: var(--space-4); overflow-y: auto; overscroll-behavior: contain; }
+/* Full height and scrolling, where they would otherwise be squeezed to fit. */
+.talk-fields > * { flex: none; }
+.talk-options-head { display: flex; align-items: center; justify-content: space-between; }
+.talk-thinking { display: flex; }
+.talk-thinking > .button { flex: 1 1 0; text-transform: capitalize; }
+.slider-row > .number-input { flex: none; width: 104px; }
+
+.switched { position: relative; }
+.switched > .panel { border-radius: var(--radius-md); }
+.switched > .switch { position: absolute; top: 0; left: 0; z-index: 1; min-height: var(--size-touch); padding-inline: var(--space-4) var(--space-3); }
+/* Starts after the switch, which is 32px wide. */
+.switched .panel-summary { padding-block: 0; padding-left: calc(32px + var(--space-4) + var(--space-3)); border-radius: inherit; }
+.switched .panel-content { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-2); color: inherit; }
+
+/* --- Models ------------------------------------------------------------------ */
+.models,
+.settings { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-4) var(--size-gutter) var(--size-gutter); }
+.models-bar { display: flex; align-items: center; gap: var(--space-2); }
+.models-bar > .search { flex: 1 1 auto; min-width: 0; }
+.models-bar > .button { flex: none; }
+.models > [data-models-status] { margin-block: var(--space-3); }
+.models-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: var(--space-3); }
+.model { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+.model.is-loaded { background: var(--color-primary-soft); }
+.model-name { overflow-wrap: anywhere; }
+.model-key { overflow-wrap: anywhere; }
+.model-actions { display: flex; align-items: flex-end; gap: var(--space-2); margin-top: auto; }
+.model-actions > .field { flex: 1 1 auto; min-width: 0; }
+.model-actions > .button { flex: none; min-height: var(--field-height); }
+
+/* --- Settings ---------------------------------------------------------------- */
+.settings-card { max-width: 640px; gap: var(--space-4); padding: var(--space-4); }
+
+/* --- Wide: three parts side by side ------------------------------------------ */
+.pane-divider { display: none; }
+@media (min-width: 1025px) {
+  .talk-narrow { display: none; }
+  .talk-list { flex: 0 0 clamp(var(--list-min), var(--list), 50%); }
+  .talk:not(.has-options) > .talk-options { display: none; }
+  .pane-divider {
+    display: flex;
+    flex: 0 0 var(--space-5);
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .pane-divider::before {
+    content: '';
+    width: 4px;
+    height: 48px;
+    border-radius: var(--radius-pill);
+    background: var(--color-on-surface-faint);
+    transition: background-color var(--duration-fast) var(--ease-standard),
+                height var(--duration-fast) var(--ease-standard);
+  }
+  .pane-divider:hover::before,
+  .pane-divider:focus-visible::before,
+  .pane-divider.is-dragging::before { height: 96px; background: var(--color-primary); }
+  .pane-divider:focus { outline: none; }
+  /* Keeps the cursor while a drag runs ahead of the divider. */
+  .is-resizing, .is-resizing * { cursor: col-resize !important; user-select: none; }
+}
+
+/* --- Narrow: one part at a time ----------------------------------------------- */
+@media (max-width: 1024px) {
+  .talk { padding: 0; }
+  .talk-main { border: 0; border-radius: 0; }
+  .talk-list,
+  .talk-options { flex: 1 1 auto; min-width: 0; margin: 0; }
+  .talk-list { padding: var(--space-4) var(--size-gutter) 0; }
+  .talk-options { border-radius: 0; }
+  .talk[data-view="chat"] > :is(.talk-list, .talk-options),
+  .talk[data-view="list"] > :is(.talk-main, .talk-options),
+  .talk[data-view="options"] > :is(.talk-main, .talk-list) { display: none; }
+}
+@media (max-width: 480px) {
+  .talk-write > [data-send] > span { display: none; }
+  .chat-log { padding-inline: var(--space-3); }
+}

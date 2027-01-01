@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>LLM WebUI</title>
+<meta name="description" content="Chat panel for the local models in LM Studio.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e2021'/%3E%3Cpath d='M6 8h20v13H14l-5 5v-5H6z' fill='%232196f3'/%3E%3Cpath d='M10 12h12v2H10zM10 16h8v2h-8z' fill='%231e2021'/%3E%3C/svg%3E">
+<!-- Dark only. The kit would put back a theme stored by another page on this
+     address, so that is dropped before the kit's script runs. -->
+<script>try{localStorage.removeItem('design-language-theme')}catch(e){}</script>
+<!-- Puts the divider where the visitor dragged it, before first paint.
+     script.js stores the position. -->
+<script>try{const width=parseFloat(localStorage.getItem('llm-list-width'));if(width)document.documentElement.style.setProperty('--list',width+'px')}catch(e){}</script>
+<link rel="stylesheet" href="../vendored/web-design-wavefront/design_language.min.css">
+<link rel="stylesheet" href="style.css">
+<script src="../vendored/web-design-wavefront/design_language.min.js" defer></script>
+<script src="api.js" defer></script>
+<script src="tex.js" defer></script>
+<script src="markdown.js" defer></script>
+<script src="script.js" defer></script>
+</head>
+<!--
+  The Wavefront kit runs the fields, tabs and steppers. script.js runs the rest of
+  the page. markdown.js shows the replies, and tex.js the math in them. api.js talks to backend/server.py,
+  which keeps the chats and passes everything else on to LM Studio, at the address
+  that config.toml has.
+
+  The chats and the models start out empty here and are filled from there.
+
+  Run "python backend/server.py", then open http://localhost:8001/.
+-->
+<body class="page">
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<main class="app" id="main" tabindex="-1" data-tabs>
+
+  <div class="banner" role="alert" data-offline hidden>
+    <svg class="icon text-primary" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#cloud_off"/></svg>
+    <div class="banner-text"></div>
+    <div class="banner-actions"><button class="button button-text" type="button">Retry</button></div>
+  </div>
+
+  <div class="tabs app-tabs" role="tablist" aria-label="Tools">
+    <button class="tab" type="button" role="tab" id="tab-chat" aria-controls="panel-chat" aria-selected="true">Chat</button>
+    <button class="tab" type="button" role="tab" id="tab-models" aria-controls="panel-models" aria-selected="false">Models</button>
+    <button class="tab" type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
+  </div>
+
+  <!-- ============================================================= Chat -->
+  <!-- On a narrow screen, data-view says which of the three parts shows. -->
+  <div class="tab-panel talk" id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" data-view="chat">
+    <section class="talk-list" aria-label="Chats">
+      <div class="talk-list-bar">
+        <button class="button button-filled button-lg" type="button" data-new><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#add"/></svg> New chat</button>
+        <button class="button button-icon talk-narrow" type="button" aria-label="Back to the chat" title="Back to the chat" data-view-to="chat"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
+      </div>
+      <div class="search">
+        <svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#search"/></svg>
+        <input type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" spellcheck="false" data-chat-search>
+      </div>
+      <nav class="talk-chats" aria-label="Saved chats"></nav>
+    </section>
+
+    <section class="chat talk-main" aria-label="Chat">
+      <div class="chat-header">
+        <button class="button button-icon talk-narrow" type="button" aria-label="Chats" title="Chats" data-view-to="list"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#menu"/></svg></button>
+        <select class="select" id="model" aria-label="Model"></select>
+        <button class="button button-outlined" type="button" data-model-toggle></button>
+        <button class="button button-icon" type="button" aria-label="Options" title="Options" aria-pressed="true" data-options-toggle><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#tune"/></svg></button>
+      </div>
+
+      <div class="talk-scroll">
+        <!-- Not announced piece by piece. The status below says when a reply is done. -->
+        <div class="chat-log" id="log" role="log" aria-label="Messages" aria-live="off" tabindex="0">
+          <div class="talk-column"></div>
+          <div class="empty-state talk-empty">
+            <svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#chat"/></svg>
+            <p class="text-heading-3">New chat</p>
+            <p data-empty-hint></p>
+          </div>
+        </div>
+        <button class="button button-icon talk-down" type="button" aria-label="Go to the end" title="Go to the end" hidden><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#arrow_downward"/></svg></button>
+      </div>
+      <p class="visually-hidden" role="status" data-status></p>
+
+      <form class="talk-composer">
+        <div class="talk-attached" hidden></div>
+        <div class="talk-write">
+          <button class="button button-icon" type="button" aria-label="Attach images or text files" title="Attach images or text files" data-attach><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#attach_file"/></svg></button>
+          <input class="visually-hidden" type="file" multiple tabindex="-1" aria-label="Files" data-files>
+          <textarea class="textarea textarea-auto" id="message" rows="1" placeholder="Write a message" aria-label="Message" data-scrollbar="off"></textarea>
+          <button class="button button-filled" type="submit" title="Send (Ctrl+Enter)" data-send><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#send"/></svg> <span>Send</span></button>
+          <button class="button button-filled button-danger" type="button" data-stop hidden>Stop</button>
+        </div>
+        <p class="text-caption text-muted" data-usage></p>
+      </form>
+    </section>
+
+    <section class="card talk-options" aria-label="Options">
+      <div class="talk-fields">
+        <div class="talk-options-head talk-narrow">
+          <h2 class="text-heading-3">Options</h2>
+          <button class="button button-icon" type="button" aria-label="Back to the chat" title="Back to the chat" data-view-to="chat"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="system">System prompt</label>
+          <textarea class="textarea" id="system" rows="6" placeholder="How the model should behave"></textarea>
+        </div>
+
+        <div class="field" data-thinking hidden>
+          <span class="field-label" id="thinking-label">Thinking</span>
+          <div class="segmented talk-thinking" role="group" aria-labelledby="thinking-label"></div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="limit">Longest reply, in tokens</label>
+          <input class="input" id="limit" type="number" data-picker min="0" max="131072" step="256" value="0" aria-describedby="limit-hint">
+          <p class="field-hint" id="limit-hint">0 is no limit. Thinking counts too</p>
+        </div>
+
+        <!-- The switch lies over the summary and is not inside it, since a summary is
+             a button itself. -->
+        <div class="switched">
+          <label class="switch"><input type="checkbox" role="switch" id="sampling" aria-label="Use this sampling"><span class="switch-track"><span class="switch-thumb"></span></span></label>
+          <details class="panel">
+            <summary class="panel-summary">Sampling</summary>
+            <div class="panel-content">
+            <p class="field-hint">While off, the model's own settings in LM Studio are used</p>
+          <div class="field">
+            <label class="field-label" for="temperature">Temperature</label>
+            <div class="slider-row" data-slider-box>
+              <input class="slider" type="range" aria-label="Temperature slider" min="0.00" max="2.00" step="0.05" value="0.80">
+              <input class="input" id="temperature" type="number" data-picker min="0.00" max="2.00" step="0.05" value="0.80">
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="top-p">Top P</label>
+            <div class="slider-row" data-slider-box>
+              <input class="slider" type="range" aria-label="Top P slider" min="0.00" max="1.00" step="0.01" value="0.95">
+              <input class="input" id="top-p" type="number" data-picker min="0.00" max="1.00" step="0.01" value="0.95">
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="top-k">Top K</label>
+            <div class="slider-row" data-slider-box>
+              <input class="slider" type="range" aria-label="Top K slider" min="0" max="200" step="1" value="40">
+              <input class="input" id="top-k" type="number" data-picker min="0" max="200" step="1" value="40" aria-describedby="top-k-hint">
+            </div>
+            <p class="field-hint" id="top-k-hint">0 turns it off</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="min-p">Min P</label>
+            <div class="slider-row" data-slider-box>
+              <input class="slider" type="range" aria-label="Min P slider" min="0.00" max="1.00" step="0.01" value="0.05">
+              <input class="input" id="min-p" type="number" data-picker min="0.00" max="1.00" step="0.01" value="0.05">
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="repeat-penalty">Repeat penalty</label>
+            <div class="slider-row" data-slider-box>
+              <input class="slider" type="range" aria-label="Repeat penalty slider" min="1.00" max="2.00" step="0.01" value="1.10">
+              <input class="input" id="repeat-penalty" type="number" data-picker min="1.00" max="2.00" step="0.01" value="1.10" aria-describedby="repeat-penalty-hint">
+            </div>
+            <p class="field-hint" id="repeat-penalty-hint">1 turns it off</p>
+          </div>
+            </div>
+          </details>
+        </div>
+
+        <p class="text-caption text-muted">These belong to this chat. A new chat starts with the ones you used last.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============================================================= Models -->
+  <div class="tab-panel models" id="panel-models" role="tabpanel" aria-labelledby="tab-models" hidden>
+    <div class="models-bar">
+      <div class="search">
+        <svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#search"/></svg>
+        <input type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false" data-model-search>
+      </div>
+      <button class="button button-outlined" type="button" data-unload-all disabled>Unload all</button>
+      <button class="button button-icon" type="button" aria-label="Refresh model list" title="Refresh model list" data-refresh><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#refresh"/></svg></button>
+    </div>
+    <p class="text-body-2 text-muted" role="status" data-models-status></p>
+    <div class="models-grid"></div>
+  </div>
+
+  <!-- ============================================================= Settings -->
+  <div class="tab-panel settings" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <section class="card settings-card" aria-label="Settings">
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" id="alone" aria-describedby="alone-hint" checked><span class="switch-track"><span class="switch-thumb"></span></span><span>One model at a time</span></label>
+        <p class="field-hint" id="alone-hint">Unloads the other models before it loads one, so that they do not share the VRAM</p>
+      </div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" id="enter-sends" aria-describedby="enter-sends-hint" checked><span class="switch-track"><span class="switch-thumb"></span></span><span>Enter sends the message</span></label>
+        <p class="field-hint" id="enter-sends-hint">Shift+Enter then starts a new line. Ctrl+Enter always sends</p>
+      </div>
+      <div class="field">
+        <label class="switch"><input type="checkbox" role="switch" id="open-thinking" aria-describedby="open-thinking-hint"><span class="switch-track"><span class="switch-thumb"></span></span><span>Show thinking as it is written</span></label>
+        <p class="field-hint" id="open-thinking-hint">While off, it is folded away and can be opened above each reply</p>
+      </div>
+      <p class="text-body-2 text-muted">LM Studio is at <span data-address>an unknown address</span>. These settings are remembered on this device.</p>
+    </section>
+  </div>
+
+</main>
+
+</body>
+</html>

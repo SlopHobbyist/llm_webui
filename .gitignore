@@ -105,3 +105,12 @@ venv.bak/
 htmlcov/
 *.cover
 .cache
+
+.playwright-mcp/
+lighthouse/
+
+# The chats, which are private
+/chats/
+
+# Address and port of this computer
+/config.toml
