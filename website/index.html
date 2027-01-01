@@ -19,13 +19,15 @@
 <script src="api.js" defer></script>
 <script src="tex.js" defer></script>
 <script src="markdown.js" defer></script>
+<script src="dropdown.js" defer></script>
 <script src="settings.js" defer></script>
 <script src="script.js" defer></script>
 </head>
 <!--
   The Wavefront kit runs the fields, tabs and steppers. script.js runs the rest of
   the page. markdown.js shows the replies, and tex.js the math in them. settings.js has the
-  settings of LM Studio and the fields for them. api.js talks to backend/server.py,
+  settings of LM Studio and the fields for them. dropdown.js makes the dropdowns, which are
+  empty here. api.js talks to backend/server.py,
   which keeps the chats and passes everything else on to LM Studio, at the address
   that config.toml has.
 
@@ -53,7 +55,6 @@
       <button class="tab" type="button" role="tab" id="tab-models" aria-controls="panel-models" aria-selected="false">Models</button>
       <button class="tab" type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false">Settings</button>
     </div>
-    <h2 class="head-title text-heading-3 text-truncate" data-title></h2>
   </div>
 
   <!-- ============================================================= Chat -->
@@ -74,7 +75,7 @@
     <section class="chat talk-main" aria-label="Chat">
       <div class="chat-header">
         <button class="button button-icon talk-narrow" type="button" aria-label="Chats" title="Chats" data-view-to="list"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#menu"/></svg></button>
-        <select class="select" id="model" aria-label="Model"></select>
+        <div data-model></div>
         <button class="button button-outlined" type="button" data-model-toggle></button>
         <button class="button button-icon" type="button" aria-label="Load settings of this model" title="Load settings of this model" data-load-settings><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#settings"/></svg></button>
         <button class="button button-icon" type="button" aria-label="Options" title="Options" aria-pressed="true" data-options-toggle><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#tune"/></svg></button>
@@ -119,7 +120,7 @@
             <label class="text-subtitle" for="preset">Preset</label>
             <button class="button button-text button-sm" type="button" data-preset-discard>Discard changes</button>
           </div>
-          <select class="select" id="preset"></select>
+          <div data-preset></div>
           <form class="talk-preset-name" hidden>
             <input class="input" aria-label="Name of the preset" placeholder="Name of the preset" maxlength="60" required>
             <button class="button button-filled" type="submit">Save</button>
@@ -194,11 +195,21 @@
         <svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#search"/></svg>
         <input type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false" data-model-search>
       </div>
+      <!-- Where the list has no room for its columns. Elsewhere their names sort it. -->
+      <div class="models-sort">
+        <div data-sort></div>
+        <button class="button button-icon" type="button" data-sort-turn></button>
+      </div>
       <button class="button button-outlined" type="button" data-unload-all disabled>Unload all</button>
       <button class="button button-icon" type="button" aria-label="Refresh model list" title="Refresh model list" data-refresh><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#refresh"/></svg></button>
     </div>
     <p class="text-body-2 text-muted" role="status" data-models-status></p>
-    <div class="models-grid"></div>
+    <div class="models-list">
+      <table class="table table-hover table-sticky" aria-label="Models">
+        <thead><tr></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </div>
 
   <!-- ============================================================= Settings -->

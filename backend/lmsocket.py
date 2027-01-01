@@ -120,10 +120,14 @@ class LmSocket:
                 if first & 0x80:
                     return json.loads(message)
 
-    def call(self, name, parameter):
+    def call(self, name, parameter=None):
         """Asks for one thing, and returns the answer."""
         self.calls += 1
-        self.send({"type": "rpcCall", "endpoint": name, "callId": self.calls, "parameter": parameter})
+        message = {"type": "rpcCall", "endpoint": name, "callId": self.calls}
+        # What takes no parameter does not take null either.
+        if parameter is not None:
+            message["parameter"] = parameter
+        self.send(message)
         while True:
             answer = self.receive()
             if answer.get("callId") != self.calls:

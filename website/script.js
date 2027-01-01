@@ -91,7 +91,6 @@
   var column = find('.talk-column');
   var composer = find('.talk-composer');
   var messageBox = document.getElementById('message');
-  var modelBox = document.getElementById('model');
   var modelToggle = find('[data-model-toggle]');
   var alone = document.getElementById('alone');
   var enterSends = document.getElementById('enter-sends');
@@ -224,9 +223,8 @@
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days <= 7 ? 'Last 7 days' : 'Older';
   }
 
-  /* The open chat's name, at the top of the page and on the browser's tab. */
+  /* The open chat's name, on the browser's tab. */
   function showTitle() {
-    find('[data-title]').textContent = chat.title || 'New chat';
     document.title = chat.title || 'LLM WebUI';
   }
 
@@ -628,7 +626,7 @@
 
   /* --- Presets --- */
   /* Options under a name, on this device. */
-  var presetBox = document.getElementById('preset');
+  var presetBox = Dropdown.make(find('[data-preset]'), { id: 'preset', label: 'Preset', changed: usePreset });
   var presetForm = find('.talk-preset-name');
 
   function presets() { return recall('llm-presets') || {}; }
@@ -647,12 +645,9 @@
     var all = presets();
     var name = Object.hasOwn(all, chat.options.preset) ? chat.options.preset : '';
     var changed = !Settings.same(content(chat.options), content(presetBefore()));
-    presetBox.textContent = '';
-    [''].concat(Object.keys(all).sort()).forEach(function (other) {
-      var label = (other || 'No preset') + (other === name && changed ? ' (changed)' : '');
-      presetBox.appendChild(make('option', '', label)).value = other;
-    });
-    presetBox.value = name;
+    presetBox.show([''].concat(Object.keys(all).sort()).map(function (other) {
+      return { value: other, label: (other || 'No preset') + (other === name && changed ? ' (changed)' : '') };
+    }), name);
     find('[data-preset-discard]').hidden = !changed;
     find('[data-preset-save]').disabled = !name || !changed;
     find('[data-preset-delete]').disabled = !name;
@@ -677,7 +672,6 @@
       }
     });
   }
-  presetBox.addEventListener('change', function () { usePreset(presetBox.value); });
   find('[data-preset-discard]').addEventListener('click', function () { usePreset(chat.options.preset); });
 
   function keepPreset(name) {
@@ -773,7 +767,7 @@
   }
 
   /* --- Models ------------------------------------------------------------------------------ */
-  var grid = find('.models-grid');
+  var modelTable = find('.models-list > .table');
   var modelSearch = find('[data-model-search]');
   var unloadAll = find('[data-unload-all]');
   var offline = find('[data-offline]');
@@ -783,24 +777,21 @@
 
   /* The dropdown above the chat. */
   function fillModels() {
-    modelBox.textContent = '';
+    var options = [];
     [['Loaded', true], ['Not loaded', false]].forEach(function (kind) {
-      var group = make('optgroup');
-      group.label = kind[0];
       models.forEach(function (model) {
         if (Boolean(model.loaded.length) !== kind[1]) return;
-        var option = make('option', '', model.name + (model.parameters && model.name.indexOf(model.parameters) < 0 ? ' · ' + model.parameters : ''));
-        option.value = model.key;
-        group.appendChild(option);
+        options.push({
+          value: model.key,
+          label: model.name + (model.parameters && model.name.indexOf(model.parameters) < 0 ? ' · ' + model.parameters : ''),
+          group: kind[0]
+        });
       });
-      if (group.firstChild) modelBox.appendChild(group);
     });
     if (!findModel(chat.model)) {
-      var missing = make('option', '', models.length && chat.model ? chat.model + ' (no longer there)' : 'Pick a model');
-      missing.value = chat.model;
-      modelBox.prepend(missing);
+      options.unshift({ value: chat.model, label: models.length && chat.model ? chat.model + ' (no longer there)' : 'Pick a model' });
     }
-    modelBox.value = chat.model;
+    modelBox.show(options, chat.model);
     showModel();
   }
 
@@ -833,14 +824,14 @@
           most ? 'Room for ' + most.toLocaleString() + ' tokens' : '';
   }
 
-  modelBox.addEventListener('change', function () {
-    chat.model = modelBox.value;
+  var modelBox = Dropdown.make(find('[data-model]'), { id: 'model', label: 'Model', changed: function (key) {
+    chat.model = key;
     keepLast();
     showThinking();
     showFields();
     showModel();
     saveSoon(chat);
-  });
+  } });
 
   /* What is remembered for loading each model, by the names in settings.js's LOAD. */
   var CONTEXT = 'llm.load.contextLength';
@@ -982,79 +973,148 @@
   });
   find('[data-load-settings]').addEventListener('click', function () { askLoad(findModel(chat.model)); });
 
+  /* --- The list of models --- */
+  /* When it was last loaded, by what LM Studio has of that, or used in a chat here. */
+  function usedAt(model) {
+    return chats.reduce(function (latest, about) {
+      return about.model === model.key ? Math.max(latest, about.updated) : latest;
+    }, model.used || 0);
+  }
+  function day(seconds) {
+    var date = new Date(seconds * 1000);
+    var name = when(seconds);
+    return name === 'Today' ? 'Today, ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) :
+      name === 'Yesterday' ? name : date.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+  /* "8x4B" and "270M" as a number. */
+  function parameters(model) {
+    var parts = /([\d.]+)(?:x([\d.]+))?\s*([KMBT])/i.exec(model.parameters);
+    return parts ? parts[1] * (parts[2] || 1) * { K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[parts[3].toUpperCase()] : 0;
+  }
+
+  /* "of" is what a column sorts by, which is 0 if that is not known, and "text" what
+     it shows. */
+  var COLUMNS = [
+    { key: 'name', label: 'Model', of: function (model) { return model.name; } },
+    { key: 'can', label: 'Capabilities' },
+    { key: 'parameters', label: 'Parameters', number: true, of: parameters, text: function (model) { return model.parameters; } },
+    { key: 'quantization', label: 'Quantization', of: function (model) { return model.bits; }, text: function (model) { return model.quantization; } },
+    { key: 'context', label: 'Max context', number: true, of: function (model) { return model.context; },
+      text: function (model) { return model.context ? room(model.context) : ''; } },
+    { key: 'size', label: 'Size', number: true, of: function (model) { return model.size; }, text: function (model) { return model.size ? size(model.size) : ''; } },
+    { key: 'used', label: 'Last used', of: usedAt, text: function (model) { return usedAt(model) ? day(usedAt(model)) : ''; } }
+  ];
+  var CAN = [
+    { icon: 'visibility', label: 'Vision: it can see images', look: 'is-vision', has: function (model) { return model.vision; } },
+    { icon: 'construction', label: 'Tool use: it was trained to use tools', look: 'is-tools', has: function (model) { return model.tools; } },
+    { icon: 'lightbulb', label: 'Reasoning: it can think before it answers', look: 'is-reasoning', has: function (model) { return model.thinking.options.length > 0; } }
+  ];
+
+  var sortTurn = find('[data-sort-turn]');
+  var sorting = recall('llm-sort');
+  if (!sorting || !COLUMNS.some(function (column) { return column.of && column.key === sorting.by; })) sorting = { by: 'used', down: true };
+
+  /* Names start at A, and all else with the most. The same column again turns it. */
+  function sortBy(key) {
+    sorting = { by: key, down: key === sorting.by ? !sorting.down : key !== 'name' };
+    store('llm-sort', sorting);
+    drawModels();
+  }
+  var sortBox = Dropdown.make(find('[data-sort]'), { label: 'Sort by', changed: sortBy });
+  sortTurn.addEventListener('click', function () { sortBy(sorting.by); });
+
+  COLUMNS.forEach(function (column) {
+    var head = find('tr', modelTable).appendChild(make('th', 'model-' + column.key + (column.number ? ' table-numeric' : '')));
+    head.scope = 'col';
+    if (!column.of) { head.textContent = column.label; return; }
+    var button = head.appendChild(make('button', 'table-sort', column.label));
+    button.type = 'button';
+    button.addEventListener('click', function () { sortBy(column.key); });
+  });
+  find('tr', modelTable).appendChild(make('td')).appendChild(make('span', 'visually-hidden', 'Actions'));
+
+  function showSorting() {
+    COLUMNS.forEach(function (column) {
+      var head = find('th.model-' + column.key, modelTable);
+      if (column.key === sorting.by) head.setAttribute('aria-sort', sorting.down ? 'descending' : 'ascending');
+      else head.removeAttribute('aria-sort');
+    });
+    sortBox.show(COLUMNS.filter(function (column) { return column.of; }).map(function (column) {
+      return { value: column.key, label: column.key === 'name' ? 'Name' : column.label };
+    }), sorting.by);
+    var label = sorting.down ? 'Descending. Turn the order around' : 'Ascending. Turn the order around';
+    sortTurn.title = label;
+    sortTurn.setAttribute('aria-label', label);
+    sortTurn.replaceChildren(UI.icon(sorting.down ? 'arrow_downward' : 'arrow_upward'));
+  }
+
+  function inOrder(some) {
+    var of = COLUMNS.find(function (column) { return column.key === sorting.by; }).of;
+    return some.slice().sort(function (a, b) {
+      var first = of(a), second = of(b);
+      var names = a.name.localeCompare(b.name, undefined, { numeric: true });
+      if (sorting.by === 'name') return sorting.down ? -names : names;
+      /* What is not known comes last either way. */
+      if (!first || !second) return Boolean(second) - Boolean(first) || names;
+      return (sorting.down ? second - first : first - second) || names;
+    });
+  }
+
   function drawModels() {
     var wanted = modelSearch.value.toLowerCase().split(/[\s_.-]+/).filter(Boolean);
     var busyNow = loading || (running && running.stage === 'load' && running.chat.model);
-    var shown = 0;
-    grid.textContent = '';
-    /* The loaded ones come first. */
-    models.slice().sort(function (a, b) { return Boolean(b.loaded.length) - Boolean(a.loaded.length); }).forEach(function (model) {
+    var shown = inOrder(models).filter(function (model) {
       var about = (model.name + ' ' + model.key + ' ' + model.publisher + ' ' + model.parameters + ' ' + model.quantization).toLowerCase();
-      if (!wanted.every(function (word) { return about.indexOf(word) > -1; })) return;
-      shown++;
-      grid.appendChild(modelCard(model, busyNow));
+      return wanted.every(function (word) { return about.indexOf(word) > -1; });
     });
+    showSorting();
+    find('tbody', modelTable).replaceChildren.apply(find('tbody', modelTable), shown.map(function (model) { return modelRow(model, busyNow); }));
+    modelTable.hidden = !shown.length;
     var loaded = models.filter(function (model) { return model.loaded.length; });
     unloadAll.disabled = !loaded.length || Boolean(busyNow);
-    find('[data-models-status]').textContent = shown + (shown === 1 ? ' model' : ' models') +
+    find('[data-models-status]').textContent = shown.length + (shown.length === 1 ? ' model' : ' models') +
       (loaded.length ? ', ' + loaded.length + ' loaded' : ', none loaded');
   }
 
-  function modelCard(model, busyNow) {
+  function modelRow(model, busyNow) {
     var loaded = model.loaded[0];
-    var card = make('article', 'card model' + (loaded ? ' is-loaded' : ''));
-    var head = card.appendChild(make('div'));
-    head.append(make('h2', 'text-subtitle model-name', model.name), make('p', 'text-caption text-muted model-key', model.key));
-
-    var chips = card.appendChild(make('div', 'chip-set'));
-    if (loaded) chips.appendChild(make('span', 'chip chip-success', 'Loaded, ' + room(loaded.context) + ' context'));
-    [model.parameters, model.quantization, model.size ? size(model.size) : '',
-      model.vision ? 'Sees images' : '', model.thinking.options.length ? 'Thinks' : ''].forEach(function (text) {
-      if (text) chips.appendChild(make('span', 'chip', text));
+    var row = make('tr', loaded ? 'is-selected' : '');
+    COLUMNS.forEach(function (column) {
+      var cell = row.appendChild(make('td', 'model-' + column.key + (column.number ? ' table-numeric' : '')));
+      if (column.text) cell.textContent = column.text(model);
+      if (column.key === 'used' && usedAt(model)) cell.title = new Date(usedAt(model) * 1000).toLocaleString();
     });
 
-    var actions = card.appendChild(make('div', 'model-actions'));
-    var field = actions.appendChild(make('div', 'field'));
-    var label = field.appendChild(make('label', 'field-label', 'Context length'));
-    var picker = field.appendChild(make('select', 'select'));
-    label.htmlFor = picker.id = 'context-' + models.indexOf(model);
-    picker.appendChild(make('option', '', 'LM Studio\'s setting')).value = '';
-    var sizes = [4096, 8192, 16384, 32768, 65536, 131072, 262144].filter(function (tokens) { return tokens < model.context; });
-    var saved = loadSettings(model.key)[CONTEXT];
-    sizes = sizes.concat(model.context || []);
-    if (saved && sizes.indexOf(saved) < 0) sizes = sizes.concat(saved).sort(function (a, b) { return a - b; });
-    sizes.forEach(function (tokens) {
-      picker.appendChild(make('option', '', room(tokens) + (tokens === model.context ? ' (most)' : ''))).value = tokens;
+    var name = find('.model-name', row);
+    name.append(make('span', 'model-title', model.name));
+    if (loaded) name.append(make('span', 'chip chip-success', 'Loaded, ' + room(loaded.context) + ' context'));
+    name.append(make('span', 'text-caption text-muted model-id', model.key));
+
+    CAN.forEach(function (ability) {
+      if (!ability.has(model)) return;
+      var mark = find('.model-can', row).appendChild(make('span', 'ability ' + ability.look));
+      mark.title = ability.label;
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', ability.label);
+      mark.appendChild(UI.icon(ability.icon, 'icon-sm'));
     });
-    picker.value = saved || '';
-    picker.addEventListener('change', function () {
-      var settings = loadSettings(model.key);
-      if (picker.value) settings[CONTEXT] = Number(picker.value);
-      else delete settings[CONTEXT];
-      keepLoadSettings(model.key, settings);
-      if (model.key === chat.model) { fieldsFor = ''; showFields(); }
-      if (loaded) drawModels();
-    });
-    var more = iconButton('tune', 'Load settings of ' + model.name, function () { askLoad(model); });
+
+    var actions = row.appendChild(make('td', 'model-actions')).appendChild(make('div'));
+    var more = iconButton('settings', 'Load settings of ' + model.name, function () { askLoad(model); });
     more.disabled = Boolean(busyNow);
     actions.appendChild(more);
-
-    var load = textButton(loaded ? 'Reload' : 'Load', loaded ? 'button-outlined' : 'button-filled', function () { loadModel(model.key, true); });
-    /* Here, loading it again is only of use for another length. Some lengths are
-       rounded up when the model is loaded. */
-    if (!loaded || (saved && Math.abs(saved - loaded.context) >= 256)) actions.appendChild(load);
-    load.disabled = Boolean(busyNow);
-    load.classList.toggle('is-loading', busyNow === model.key);
-    if (loaded) {
-      var unload = actions.appendChild(textButton('Unload', 'button-outlined', function () {
-        busy(unload, async function () {
-          try { await unloadModel(model); } finally { await refreshModels(); }
-        });
-      }));
-      unload.disabled = Boolean(busyNow);
-    }
-    return card;
+    var toggle = actions.appendChild(textButton(loaded ? 'Unload' : 'Load', 'button-outlined button-sm', function () {
+      if (!loaded) return loadModel(model.key, true);
+      busy(toggle, async function () {
+        try { await unloadModel(model); } finally { await refreshModels(); }
+      });
+    }));
+    toggle.disabled = Boolean(busyNow);
+    toggle.classList.toggle('is-loading', busyNow === model.key);
+    return row;
   }
+  /* What was used in a chat meanwhile. */
+  document.getElementById('tab-models').addEventListener('click', drawModels);
 
   var modelsBefore = '';
   async function refreshModels() {
@@ -1069,7 +1129,7 @@
       offline.hidden = false;
       return;
     }
-    /* Drawing them again would close a dropdown that is open. */
+    /* Drawing them again would take the focus from what is in them. */
     var now = JSON.stringify([models, loading, running && running.stage]);
     if (now === modelsBefore) return;
     modelsBefore = now;

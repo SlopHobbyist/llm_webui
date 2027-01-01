@@ -4,7 +4,7 @@
 
 Simple webui for "lm studio". For local use over LAN.
 
-It has chats with any model in LM Studio: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab loads and unloads models.
+It has chats with any model in LM Studio: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab lists the models with what each can do (vision, tool use, reasoning), sorts them by size, last use and more, and loads and unloads them.
 
 It has LM Studio's settings for loading a model (the gear above the chat, or the sliders icon in the Models tab) and for its replies (the options beside the chat), with presets. What you do not change stays as LM Studio has it.
 

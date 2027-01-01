@@ -12,6 +12,7 @@ import select
 import socket
 import threading
 from http.client import HTTPConnection, HTTPException
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from errors import ApiError
@@ -126,8 +127,8 @@ class LmStudio:
         except OSError:
             raise ApiError(502, f"No answer from LM Studio at {self.address}. Is its server running?") from None
 
-    def call(self, name, parameter):
-        with self.socket() as link:
+    def call(self, name, parameter=None, part="llm"):
+        with self.socket(part) as link:
             try:
                 return link.call(name, parameter)
             except TimeoutError:
@@ -135,28 +136,56 @@ class LmStudio:
             except OSError:
                 raise ApiError(502, "LM Studio closed the connection") from None
 
+    def is_here(self):
+        """Whether it runs on this same computer."""
+        return self.host in ("localhost", "127.0.0.1", "::1")
+
     def threads(self):
         """How many threads its processor has, if it is this one."""
-        return os.cpu_count() if self.host in ("localhost", "127.0.0.1", "::1") else None
+        return os.cpu_count() if self.is_here() else None
 
     # --- Models ---------------------------------------------------------------
+
+    def last_loaded(self):
+        """When each model was last loaded, in seconds, by its key. LM Studio's API
+        does not say, but a file of its own does. Nothing is promised of that file,
+        so without it, or with another one than expected, this has no models."""
+        if not self.is_here():
+            return {}
+        try:
+            try:
+                home = Path((Path.home() / ".lmstudio-home-pointer").read_text(encoding="utf-8").strip())
+            except OSError:
+                home = Path.home() / ".lmstudio"
+            data = json.loads((home / ".internal" / "model-data.json").read_bytes())
+            times = {file: about.get("lastLoadedTimestamp") for file, about in data["json"]}
+            # The file goes by where a model is, and the API by its key.
+            return {model["modelKey"]: times[model["indexedModelIdentifier"]] / 1000
+                    for model in self.call("listDownloadedModels", part="system")
+                    if times.get(model["indexedModelIdentifier"])}
+        except (ApiError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
 
     def models(self):
         """Those that can chat, which leaves out the embedding models."""
         found = []
+        used = self.last_loaded()
         for model in self.request("GET", "/api/v1/models").get("models", []):
             if model.get("type") != "llm":
                 continue
             can = model.get("capabilities") or {}
             thinking = can.get("reasoning") or {}
+            quantization = model.get("quantization") or {}
             found.append({
                 "key": model["key"],
                 "name": model.get("display_name") or model["key"],
                 "publisher": model.get("publisher") or "",
                 "parameters": model.get("params_string") or "",
-                "quantization": (model.get("quantization") or {}).get("name") or "",
+                "quantization": quantization.get("name") or "",
+                "bits": quantization.get("bits_per_weight") or 0,
                 "size": model.get("size_bytes") or 0,
                 "context": model.get("max_context_length") or 0,
+                "used": used.get(model["key"]) or 0,
                 "vision": bool(can.get("vision")),
                 "tools": bool(can.get("trained_for_tool_use")),
                 "thinking": {"options": thinking.get("allowed_options") or [], "default": thinking.get("default")},

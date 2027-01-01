@@ -135,17 +135,6 @@
   /* --- The fields ------------------------------------------------------------------- */
   var ids = 0;
 
-  function fillSelect(select, options) {
-    select.textContent = '';
-    options.forEach(function (option, index) {
-      /* The values are not all strings, so the element has their place. */
-      select.appendChild(make('option', '', option[1])).value = index;
-    });
-  }
-  function pick(select, options, value) {
-    select.value = options.findIndex(function (option) { return option[0] === value; });
-  }
-
   function makeSwitch(label) {
     var holder = make('label', 'switch');
     var input = holder.appendChild(make('input'));
@@ -224,13 +213,11 @@
     'check-select': function (field, parts, set) { return checked(field, parts, set, TYPES.select); },
 
     select: function (field, parts, set) {
-      var select = parts.head.appendChild(make('select', 'select setting-select'));
-      select.id = parts.id;
       /* When LM Studio's own setting is unknown, that is one of the choices. */
       var options = field.usual === undefined && !field.off ? [[undefined, 'LM Studio\'s setting']].concat(field.options) : field.options;
-      fillSelect(select, options);
-      select.addEventListener('change', function () { set(options[select.value][0]); });
-      return function (value) { pick(select, options, value); };
+      options = options.map(function (option) { return { value: option[0], label: option[1] }; });
+      var dropdown = Dropdown.make(parts.head.appendChild(make('div', 'setting-select')), { id: parts.id, label: field.label, changed: set });
+      return function (value) { dropdown.show(options, value); };
     },
 
     switch: function (field, parts, set) {
@@ -375,29 +362,22 @@
 
     /* One choice for the three settings that say what drafts. */
     drafting: function (field, parts, set, all) {
-      var select = parts.row.appendChild(make('select', 'select'));
-      select.id = parts.id;
-      select.addEventListener('change', function () {
-        var model = select.value.slice(6);
+      var dropdown = Dropdown.make(parts.row.appendChild(make('div')), { id: parts.id, label: field.label, changed: function (choice) {
+        var model = choice.slice(6);
         /* Off only has to be said where LM Studio would draft by itself. */
-        if (select.value === 'off' && !parts.given(DRAFT + 'draftSimple') && !parts.given(DRAFT + 'draftMtp')) {
+        if (choice === 'off' && !parts.given(DRAFT + 'draftSimple') && !parts.given(DRAFT + 'draftMtp')) {
           all({ draftSimple: undefined, draftMtp: undefined, draftModel: undefined });
         } else {
-          all({ draftSimple: Boolean(model), draftMtp: select.value === 'mtp', draftModel: model });
+          all({ draftSimple: Boolean(model), draftMtp: choice === 'mtp', draftModel: model });
         }
-      });
+      } });
       return function (value, whole) {
         var model = whole(DRAFT + 'draftSimple') ? value : '';
-        select.textContent = '';
-        select.appendChild(make('option', '', 'Off')).value = 'off';
-        select.appendChild(make('option', '', 'MTP, built into the model')).value = 'mtp';
-        var group = make('optgroup');
-        group.label = 'Smaller models';
         var others = parts.about.drafts || [];
         if (model && !others.some(function (other) { return other.key === model; })) others = others.concat({ key: model, name: model });
-        others.forEach(function (other) { group.appendChild(make('option', '', other.name)).value = 'model:' + other.key; });
-        if (group.firstChild) select.appendChild(group);
-        select.value = whole(DRAFT + 'draftMtp') ? 'mtp' : model ? 'model:' + model : 'off';
+        dropdown.show([{ value: 'off', label: 'Off' }, { value: 'mtp', label: 'MTP, built into the model' }].concat(others.map(function (other) {
+          return { value: 'model:' + other.key, label: other.name, group: 'Smaller models' };
+        })), whole(DRAFT + 'draftMtp') ? 'mtp' : model ? 'model:' + model : 'off');
       };
     }
   };
