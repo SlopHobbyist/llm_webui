@@ -6,7 +6,7 @@ Simple webui for "lm studio". For local use over LAN.
 
 ## Running
 
-1. Clone this repository beside your `sd-webui-forge-neo` folder, together with its submodule:
+1. Clone this repository together with its submodule:
 
    ```
    git clone --recurse-submodules https://github.com/SlopHobbyist/llm_webui
