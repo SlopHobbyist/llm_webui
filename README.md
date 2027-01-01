@@ -4,7 +4,9 @@
 
 Simple webui for "lm studio". For local use over LAN.
 
-It has chats with any model in LM Studio: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab loads and unloads models and sets their context length.
+It has chats with any model in LM Studio: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab loads and unloads models.
+
+It has LM Studio's settings for loading a model (the gear above the chat, or the sliders icon in the Models tab) and for its replies (the options beside the chat), with presets. What you do not change stays as LM Studio has it.
 
 ## Running
 
@@ -31,6 +33,12 @@ If LM Studio is not on port 1234 of the same computer, copy `config.example.toml
 | `port` | The port for this page | `8001` |
 
 `--lmstudio`, `--chats` and `--port` do the same for one run.
+
+## Settings of a model
+
+- Settings for loading a model and presets are remembered by the browser, on each device. The options of a chat are saved with the chat.
+- A draft model is set when the model is loaded, since LM Studio's llama.cpp engine does not take one for a single reply.
+- The llama.cpp arguments override is only there when the page is open on the computer that runs the server, at `localhost`. Such arguments can write files, and the page has no password.
 
 ## Chats
 

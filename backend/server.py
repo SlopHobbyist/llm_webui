@@ -17,6 +17,7 @@ import sys
 import tomllib
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -91,7 +92,10 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
         elif route == "/api/models":
-            self.answer(lambda: {"address": lmstudio.address, "models": lmstudio.models()})
+            self.answer(lambda: {"address": lmstudio.address, "threads": lmstudio.threads(),
+                                 "arguments": self.is_here(), "models": lmstudio.models()})
+        elif route == "/api/settings":
+            self.answer(lambda: lmstudio.settings(name))
         elif route == "/api/chats":
             self.answer(lambda: {"chats": chats.list()})
         elif route == "/api/chat":
@@ -148,7 +152,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         self.change({
             "/api/load": lambda _, body: self.answer(lambda: lmstudio.load(
-                body.get("model"), body.get("context"), body.get("alone") is not False, body.get("again") is True)),
+                body.get("model"), body.get("settings"), body.get("alone") is not False, body.get("again") is True,
+                self.is_here())),
+            "/api/estimate": lambda _, body: self.answer(lambda: lmstudio.estimate(
+                body.get("model"), body.get("settings"), self.is_here())),
+            "/api/count": lambda _, body: self.answer(lambda: lmstudio.count(body.get("id"), str(body.get("text")))),
             "/api/unload": lambda _, body: self.answer(lambda: lmstudio.unload(body.get("id"))),
             "/api/reply": lambda _, body: self.reply(body),
         })
@@ -165,6 +173,15 @@ class Handler(SimpleHTTPRequestHandler):
             lmstudio.reply(body, self.connection, begin, self.wfile.write)
         except ApiError as error:
             self.send_json({"error": str(error)}, error.status)
+
+    def is_here(self):
+        """Whether the page is open on this same computer, at its own address. By
+        another name it could be a page from elsewhere that pretends to be this."""
+        try:
+            return ip_address(self.client_address[0].removeprefix("::ffff:")).is_loopback and \
+                urlsplit("//" + self.headers.get("Host", "")).hostname in ("localhost", "127.0.0.1", "::1")
+        except ValueError:
+            return False
 
     def is_served(self):
         file = Path(self.translate_path(self.path)).resolve()

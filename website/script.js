@@ -1,6 +1,6 @@
 /* Page behavior. It loads after the Wavefront script, which has already turned
-   each number input into a stepper by the time this runs, and after api.js and
-   markdown.js. */
+   each number input into a stepper by the time this runs, and after api.js,
+   markdown.js and settings.js. */
 (function () {
   'use strict';
 
@@ -110,7 +110,8 @@
      start with an underscore.
 
        title, model     model is the key of one
-       options          system, thinking, limit, and sampling, as in the Options
+       options          system, thinking, preset (the name of one), and set, which has what
+                        was changed of settings.js's REPLY
        messages         { role: 'user', text, images: [{ name, url }], files: [{ name, text }] }
                         { role: 'assistant', versions: [version], current: index }
 
@@ -120,6 +121,8 @@
   var chat = null;
   var chats = [];
   var models = [];
+  /* What the server said along with the models: threads and arguments. */
+  var server = {};
   /* The reply that is being written: { chat, message, version, stage, stop, paint }.
      There is one at a time, and it goes on while another chat is open. */
   var running = null;
@@ -141,9 +144,26 @@
       version: null,
       title: '',
       model: model ? model.key : last.model || '',
-      options: last.options || { system: '', thinking: null, limit: 0, sampling: { on: false } },
+      options: upgrade(last.options),
       messages: []
     };
+  }
+
+  /* The options as they are now, out of ones that an earlier version saved. */
+  function upgrade(options) {
+    options = options || {};
+    if (options.set) return options;
+    var set = {};
+    var old = options.sampling || {};
+    if (options.limit) set['llm.prediction.maxPredictedTokens'] = { checked: true, value: options.limit };
+    if (old.on) {
+      set['llm.prediction.temperature'] = old.temperature;
+      set['llm.prediction.topKSampling'] = old['top-k'];
+      set['llm.prediction.topPSampling'] = { checked: true, value: old['top-p'] };
+      set['llm.prediction.minPSampling'] = { checked: true, value: old['min-p'] };
+      set['llm.prediction.repeatPenalty'] = { checked: true, value: old['repeat-penalty'] };
+    }
+    return { system: options.system || '', thinking: options.thinking || null, preset: '', set: set };
   }
 
   function current(message) { return message.versions[message.current]; }
@@ -263,6 +283,7 @@
     if (chat && chat.id === id) return chat;
     if (running && running.chat.id === id) return running.chat;
     var answer = await Api.read(id);
+    answer.chat.options = upgrade(answer.chat.options);
     return Object.assign(answer.chat, { id: id, version: answer.version });
   }
 
@@ -441,73 +462,269 @@
 
   /* --- Options --------------------------------------------------------------------------- */
   var system = document.getElementById('system');
-  var limit = document.getElementById('limit');
-  var sampling = document.getElementById('sampling');
+  var editor = document.getElementById('editor');
   var thinkingField = find('[data-thinking]');
-  /* What LM Studio calls each of the sampling fields. */
-  var SAMPLERS = {
-    temperature: 'temperature',
-    'top-p': 'top_p',
-    'top-k': 'top_k',
-    'min-p': 'min_p',
-    'repeat-penalty': 'repeat_penalty'
-  };
-  /* Set while fields are filled in, which is not the visitor changing them. */
-  var filling = false;
-
-  /* Writes a number the way the field's step prints it, within its limits. "input"
-     has the kit refresh its step buttons. */
-  function setNumber(field, value) {
-    var places = (String(field.step).split('.')[1] || '').length;
-    field.value = Math.min(Number(field.max), Math.max(Number(field.min), value)).toFixed(places);
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
-  /* A slider and a box that share one value. */
-  each('[data-slider-box]', function (row) {
-    var slider = find('.slider', row);
-    var box = find('.number-input-field', row) || find('.input', row);
-    slider.addEventListener('input', function () { setNumber(box, Number(slider.value)); });
-    box.addEventListener('input', function () {
-      if (box.value !== '' && !isNaN(box.value)) slider.value = box.value;
-    });
-  });
 
   function keepLast() { store('llm-last', { model: chat.model, options: chat.options }); }
 
-  /* A number that is being typed can be empty for a moment. */
-  function number(field) { return field.value === '' || isNaN(field.value) ? Number(field.defaultValue) : Number(field.value); }
-
-  function readOptions() {
-    if (filling) return;
-    var wanted = { on: sampling.checked };
-    Object.keys(SAMPLERS).forEach(function (id) { wanted[id] = number(document.getElementById(id)); });
-    chat.options = {
-      system: system.value,
-      thinking: chat.options.thinking,
-      limit: number(limit),
-      sampling: wanted
-    };
+  function keepOptions() {
     keepLast();
     saveSoon(chat);
+    showPreset();
+    markSections();
   }
+
+  /* What LM Studio has for the chat's model while that is loaded, as in Api.settings,
+     and which model that was. It is asked for once for each time a model is loaded. */
+  var given = { load: {}, asked: {}, reply: {} };
+  var givenFor = '';
+  /* What LM Studio has for it by itself, as far as that shows. */
+  function byItself(config) {
+    return function (key) { return key in config.asked ? undefined : config.load[key]; };
+  }
+  async function refreshGiven() {
+    var model = findModel(chat.model);
+    var now = model && model.loaded.length ? JSON.stringify(model.loaded[0]) : '';
+    if (now === givenFor) return;
+    givenFor = now;
+    given = { load: {}, asked: {}, reply: {} };
+    if (now) {
+      try {
+        var answer = await Api.settings(model.loaded[0].id);
+        if (givenFor !== now) return;
+        given = answer;
+      } catch (e) { if (givenFor === now) givenFor = ''; }
+    }
+    showFields();
+    countSystem();
+  }
+
+  /* What the fields for a model have to know of it. */
+  function aboutModel(model) {
+    return {
+      context: model ? model.context : 0,
+      threads: server.threads,
+      arguments: server.arguments,
+      drafts: models.filter(function (other) { return model && other.size < model.size; })
+    };
+  }
+
+  var refreshFields = [];
+  var fieldsFor = '';
+  /* The fields are only made again when what they know of the model is different. */
+  function showFields() {
+    var about = aboutModel(findModel(chat.model));
+    var now = JSON.stringify([about, chat.model]);
+    if (now !== fieldsFor) {
+      fieldsFor = now;
+      refreshFields = Object.keys(Settings.REPLY).map(function (name) {
+        return Settings.fields(find('[data-fields="' + name + '"]'), Settings.REPLY[name], {
+          settings: function () { return chat.options.set; },
+          given: function (key) { return given.reply[key]; },
+          changed: keepOptions,
+          about: about
+        });
+      });
+      /* A draft model is part of how the model is loaded, and not of the chat. */
+      var drafting = loadSettings(chat.model);
+      refreshFields.push(Settings.fields(find('[data-fields="drafting"]'), Settings.DRAFTING, {
+        settings: function () { return drafting; },
+        given: function (key) { return byItself(given)(key); },
+        changed: function () {
+          keepLoadSettings(chat.model, drafting);
+          showDrafting();
+          markSections();
+        },
+        about: about
+      }));
+    } else {
+      refreshFields.forEach(function (refresh) { refresh(); });
+    }
+    showDrafting();
+    markSections();
+  }
+
+  function showDrafting() {
+    var model = findModel(chat.model);
+    var wanted = loadSettings(chat.model);
+    var loaded = Boolean(model && model.loaded.length);
+    /* Until it is known what the model was loaded with, there is nothing to compare. */
+    var differs = loaded && Object.keys(given.load).length > 0 && !Settings.sameDrafting(
+      function (key) { return given.load[key]; },
+      function (key) { return wanted[key] === undefined ? byItself(given)(key) : wanted[key]; });
+    find('[data-drafting-hint]').textContent = differs ? 'The model was loaded with something else here. Load it again to use this.' :
+      'This counts for the model in every chat, and is set when the model is loaded.';
+    find('[data-drafting-reload]').hidden = !differs;
+    find('[data-drafting-reload]').disabled = Boolean(loading || running);
+  }
+  find('[data-drafting-reload]').addEventListener('click', function () { loadModel(chat.model, true); });
+
+  /* A dot on each section in which something is set. */
+  function markSections() {
+    each('[data-section]', function (section) {
+      section.classList.toggle('is-set', section.dataset.section === 'system' ? Boolean(system.value.trim()) :
+        Boolean(find('.setting.is-set', section)) || (section.dataset.section === 'reasoning' && !thinkingField.hidden && Boolean(chat.options.thinking)));
+    });
+  }
+
+  each('[data-section]', function (section) {
+    var open = recall('llm-sections') || { system: true, settings: true };
+    section.open = Boolean(open[section.dataset.section]);
+    section.addEventListener('toggle', function () {
+      var all = recall('llm-sections') || { system: true, settings: true };
+      all[section.dataset.section] = section.open;
+      store('llm-sections', all);
+    });
+  });
 
   function showOptions() {
-    filling = true;
-    var options = chat.options;
-    system.value = options.system || '';
-    setNumber(limit, options.limit || 0);
-    sampling.checked = Boolean(options.sampling && options.sampling.on);
-    sampling.closest('.switched').querySelector('details').open = sampling.checked;
-    Object.keys(SAMPLERS).forEach(function (id) {
-      var field = document.getElementById(id);
-      var value = options.sampling && options.sampling[id];
-      setNumber(field, typeof value === 'number' ? value : Number(field.defaultValue));
-    });
+    system.value = chat.options.system;
     showThinking();
-    filling = false;
+    showFields();
+    showPreset();
+    countSystem();
   }
 
+  /* --- The system prompt --- */
+  var countSystem = (function () {
+    var timer;
+    var place = find('[data-system-count]');
+    return function () {
+      clearTimeout(timer);
+      var model = findModel(chat.model);
+      var text = system.value;
+      if (!text.trim() || !model || !model.loaded.length) { place.textContent = ''; return; }
+      timer = setTimeout(async function () {
+        try {
+          var tokens = (await Api.count(model.loaded[0].id, text)).tokens;
+          if (system.value === text) place.textContent = tokens.toLocaleString() + (tokens === 1 ? ' token' : ' tokens');
+        } catch (e) { place.textContent = ''; }
+      }, 500);
+    };
+  })();
+
+  function keepSystem() {
+    chat.options.system = system.value;
+    keepOptions();
+    countSystem();
+  }
+  system.addEventListener('input', keepSystem);
+
+  function openEditor() {
+    if (find('dialog[open]')) return;
+    find('.textarea', editor).value = system.value;
+    UI.openDialog(editor);
+  }
+  find('[data-editor]').addEventListener('click', openEditor);
+  find('.textarea', editor).addEventListener('input', function (event) {
+    system.value = event.target.value;
+    keepSystem();
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key.toLowerCase() !== 'e' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || panel.hidden) return;
+    event.preventDefault();
+    openEditor();
+  });
+
+  /* --- Presets --- */
+  /* Options under a name, on this device. */
+  var presetBox = document.getElementById('preset');
+  var presetForm = find('.talk-preset-name');
+
+  function presets() { return recall('llm-presets') || {}; }
+  function content(options) {
+    /* In one order, so that two can be compared. */
+    var set = {};
+    Object.keys(options.set).sort().forEach(function (key) { set[key] = options.set[key]; });
+    return { system: options.system, thinking: options.thinking || null, set: set };
+  }
+  function presetBefore() {
+    var all = presets();
+    return Object.hasOwn(all, chat.options.preset) ? all[chat.options.preset] : content(upgrade());
+  }
+
+  function showPreset() {
+    var all = presets();
+    var name = Object.hasOwn(all, chat.options.preset) ? chat.options.preset : '';
+    var changed = !Settings.same(content(chat.options), content(presetBefore()));
+    presetBox.textContent = '';
+    [''].concat(Object.keys(all).sort()).forEach(function (other) {
+      var label = (other || 'No preset') + (other === name && changed ? ' (changed)' : '');
+      presetBox.appendChild(make('option', '', label)).value = other;
+    });
+    presetBox.value = name;
+    find('[data-preset-discard]').hidden = !changed;
+    find('[data-preset-save]').disabled = !name || !changed;
+    find('[data-preset-delete]').disabled = !name;
+  }
+
+  function usePreset(name) {
+    var before = copyJson(chat.options);
+    var target = chat;
+    chat.options.preset = name;
+    chat.options = Object.assign(copyJson(content(presetBefore())), { preset: name });
+    showOptions();
+    keepOptions();
+    if (Settings.same(content(before), content(chat.options))) return;
+    UI.toast(name ? 'Uses “' + name + '”' : 'Options cleared', {
+      action: 'Undo',
+      onAction: function () {
+        target.options = before;
+        save(target);
+        if (target !== chat) return;
+        showOptions();
+        keepLast();
+      }
+    });
+  }
+  presetBox.addEventListener('change', function () { usePreset(presetBox.value); });
+  find('[data-preset-discard]').addEventListener('click', function () { usePreset(chat.options.preset); });
+
+  function keepPreset(name) {
+    var all = presets();
+    all[name] = content(chat.options);
+    store('llm-presets', all);
+    chat.options.preset = name;
+    keepOptions();
+    UI.toast('Saved “' + name + '”');
+  }
+  function namePreset(shows) {
+    presetForm.hidden = !shows;
+    find('.talk-preset-actions').hidden = shows;
+    if (shows) { presetForm.reset(); find('.input', presetForm).focus(); } else find('[data-preset-new]').focus();
+  }
+  find('[data-preset-new]').addEventListener('click', function () { namePreset(true); });
+  find('[data-preset-cancel]').addEventListener('click', function () { namePreset(false); });
+  presetForm.addEventListener('keydown', function (event) { if (event.key === 'Escape') namePreset(false); });
+  presetForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var name = find('.input', presetForm).value.trim();
+    if (!name) return;
+    if (Object.hasOwn(presets(), name)) return UI.toast('There is a preset with that name already');
+    namePreset(false);
+    keepPreset(name);
+  });
+  find('[data-preset-save]').addEventListener('click', function () { keepPreset(chat.options.preset); });
+  find('[data-preset-delete]').addEventListener('click', function () {
+    var name = chat.options.preset;
+    var all = presets();
+    var gone = all[name];
+    delete all[name];
+    store('llm-presets', all);
+    showPreset();
+    UI.toast('Deleted “' + name + '”', {
+      duration: 8000,
+      action: 'Undo',
+      onAction: function () {
+        var now = presets();
+        now[name] = gone;
+        store('llm-presets', now);
+        showPreset();
+      }
+    });
+  });
+
+  /* --- Thinking --- */
   /* What the chat has the model do, out of what the model can. */
   function thinkingFor(model) {
     var can = model ? model.thinking : { options: [] };
@@ -524,7 +741,7 @@
     model.thinking.options.forEach(function (name) {
       var button = textButton(name, '', function () {
         chat.options.thinking = name;
-        readOptions();
+        keepOptions();
         each('.button', function (other) { other.setAttribute('aria-pressed', String(other === button)); }, group);
       });
       button.setAttribute('aria-pressed', String(name === thinkingFor(model)));
@@ -532,16 +749,28 @@
     });
   }
 
-  [system, limit].concat(Object.keys(SAMPLERS).map(function (id) { return document.getElementById(id); }))
-    .forEach(function (field) {
-      field.addEventListener('input', readOptions);
-      field.addEventListener('change', readOptions);
-    });
-  sampling.addEventListener('change', function () {
-    /* Its settings open when it is switched on, and fold away when it is not in use. */
-    sampling.closest('.switched').querySelector('details').open = sampling.checked;
-    readOptions();
-  });
+  /* The parts of "openai/gpt-oss-20b" as LM Studio has them in the names of settings. */
+  function camel(text) {
+    return text.split(/[^a-zA-Z0-9]+/).filter(Boolean).map(function (word, index) {
+      return index ? word[0].toUpperCase() + word.slice(1) : word[0].toLowerCase() + word.slice(1);
+    }).join('');
+  }
+
+  /* The settings for how much the model thinks. */
+  function thinkingSettings(model, wanted) {
+    var set = {};
+    /* Without it the model does what it does by default. */
+    if (model.thinking.options.indexOf(wanted) < 0) return set;
+    var thinks = wanted !== 'off';
+    set['llm.prediction.reasoning.enableThinking'] = thinks;
+    /* The models that LM Studio has a page for can have settings of their own. */
+    if (model.key.indexOf('/') > -1) {
+      var own = 'ext.virtualModel.customField.' + model.key.split('/').map(camel).join('.') + '.';
+      set[own + 'enableThinking'] = thinks;
+      if (thinks && wanted !== 'on') set[own + 'reasoningEffort'] = wanted;
+    }
+    return set;
+  }
 
   /* --- Models ------------------------------------------------------------------------------ */
   var grid = find('.models-grid');
@@ -586,8 +815,11 @@
     find('[data-empty-hint]').textContent = !models.length ? '' : !model ? 'Pick a model above to begin.' :
       loaded ? model.name + ' is loaded and ready.' :
         model.name + ' loads when you send the first message.';
+    find('[data-load-settings]').disabled = !model || wait;
     showUsage();
     showAttached();
+    showDrafting();
+    refreshGiven();
   }
 
   function showUsage() {
@@ -605,20 +837,51 @@
     chat.model = modelBox.value;
     keepLast();
     showThinking();
+    showFields();
     showModel();
     saveSoon(chat);
   });
 
-  function contextFor(key) { return (recall('llm-context') || {})[key] || null; }
+  /* What is remembered for loading each model, by the names in settings.js's LOAD. */
+  var CONTEXT = 'llm.load.contextLength';
+  (function () {
+    /* An earlier version only had the context. */
+    var old = recall('llm-context');
+    if (!old) return;
+    var all = recall('llm-load') || {};
+    Object.keys(old).forEach(function (key) {
+      if (!all[key]) { all[key] = {}; all[key][CONTEXT] = old[key]; }
+    });
+    store('llm-load', all);
+    try { localStorage.removeItem('llm-context'); } catch (e) {}
+  })();
 
-  async function loadModel(key, again) {
+  function loadSettings(key) { return (recall('llm-load') || {})[key] || {}; }
+  function keepLoadSettings(key, settings) {
+    var all = recall('llm-load') || {};
+    if (Object.keys(settings).length) all[key] = settings;
+    else delete all[key];
+    store('llm-load', all);
+  }
+  /* Without what can only be set on the computer that the server runs on. */
+  function allowed(settings) {
+    var copy = Object.assign({}, settings);
+    if (!server.arguments) delete copy['llm.load.llama.argumentsOverride'];
+    return copy;
+  }
+
+  /* "settings" is what to load it with this time, if not with what is remembered. */
+  async function loadModel(key, again, settings) {
     loading = key;
     drawModels();
     showModel();
     try {
-      await Api.load({ model: key, context: contextFor(key), alone: alone.checked, again: again });
-    } catch (error) { fail(error); }
+      await Api.load({ model: key, settings: allowed(settings || loadSettings(key)), alone: alone.checked, again: again });
+    } catch (error) { fail(new Error('The model is not loaded: ' + error.message)); }
     loading = null;
+    /* Shown again even if the same models are loaded as before. */
+    modelsBefore = '';
+    givenFor = '';
     await refreshModels();
   }
 
@@ -633,6 +896,91 @@
       try { await unloadModel(model); } finally { await refreshModels(); }
     }).then(showModel);
   });
+
+  /* --- How a model is loaded --- */
+  var loadDialog = document.getElementById('load');
+  var loadRemember = document.getElementById('load-remember');
+  var loadAdvanced = document.getElementById('load-advanced');
+  var loadMemory = find('.load-memory', loadDialog);
+  var loadGo = find('[data-load-go]', loadDialog);
+  /* { model, settings } while the dialog is open. */
+  var asked = null;
+
+  function showAdvanced() { loadDialog.classList.toggle('has-advanced', loadAdvanced.checked); }
+  remember(loadAdvanced, 'llm-load-advanced');
+  loadAdvanced.addEventListener('change', showAdvanced);
+  showAdvanced();
+
+  var estimate = (function () {
+    var timer;
+    var count = 0;
+    return function () {
+      clearTimeout(timer);
+      var mine = ++count;
+      timer = setTimeout(async function () {
+        if (!asked) return;
+        var text;
+        var fits = true;
+        try {
+          var answer = await Api.estimate({ model: asked.model.key, settings: allowed(asked.settings) });
+          fits = answer.fits;
+          text = 'Estimated memory: ' + exact(answer.gpu) + ' on the GPU, ' + exact(answer.total) + ' in all' +
+            (fits ? '' : '. LM Studio may refuse that much');
+        } catch (e) { text = 'Estimated memory: unknown'; }
+        if (mine !== count) return;
+        loadMemory.textContent = text;
+        loadMemory.classList.toggle('text-danger', !fits);
+      }, 250);
+    };
+  })();
+  function exact(bytes) { return (bytes / 1e9).toFixed(2) + ' GB'; }
+
+  async function askLoad(model) {
+    var saved = loadSettings(model.key);
+    var mine = asked = { model: model, settings: copyJson(saved) };
+    var has = { load: {}, asked: {} };
+    find('.dialog-title', loadDialog).textContent = model.name;
+    loadMemory.textContent = 'Estimated memory: working it out';
+    loadMemory.classList.remove('text-danger');
+    loadRemember.checked = Object.keys(saved).length > 0;
+    loadGo.textContent = model.loaded.length ? 'Reload model' : 'Load model';
+    var refresh = Settings.fields(find('.settings-list', loadDialog), Settings.LOAD, {
+      settings: function () { return mine.settings; },
+      given: function (key) { return byItself(has)(key); },
+      changed: estimate,
+      about: aboutModel(model)
+    });
+    UI.openDialog(loadDialog);
+    find('.dialog-body', loadDialog).scrollTop = 0;
+    estimate();
+    if (!model.loaded.length) return;
+    try {
+      has = await Api.settings(model.loaded[0].id);
+      if (asked !== mine) return;
+      /* What it was loaded with for once. What is remembered goes before that. */
+      mine.settings = Object.assign({}, loadRemember.checked ? {} : has.asked, mine.settings);
+      refresh();
+      estimate();
+    } catch (e) { /* The fields then show what LM Studio usually does. */ }
+  }
+
+  function goLoad() {
+    if (!asked || loading || (running && running.stage === 'load')) return;
+    var wanted = asked;
+    keepLoadSettings(wanted.model.key, loadRemember.checked ? wanted.settings : {});
+    fieldsFor = '';
+    UI.closeDialog(loadDialog);
+    loadModel(wanted.model.key, true, wanted.settings);
+    showFields();
+  }
+  loadGo.addEventListener('click', goLoad);
+  loadDialog.addEventListener('close', function () { asked = null; });
+  loadDialog.addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    goLoad();
+  });
+  find('[data-load-settings]').addEventListener('click', function () { askLoad(findModel(chat.model)); });
 
   function drawModels() {
     var wanted = modelSearch.value.toLowerCase().split(/[\s_.-]+/).filter(Boolean);
@@ -672,21 +1020,29 @@
     label.htmlFor = picker.id = 'context-' + models.indexOf(model);
     picker.appendChild(make('option', '', 'LM Studio\'s setting')).value = '';
     var sizes = [4096, 8192, 16384, 32768, 65536, 131072, 262144].filter(function (tokens) { return tokens < model.context; });
-    sizes.concat(model.context || []).forEach(function (tokens) {
+    var saved = loadSettings(model.key)[CONTEXT];
+    sizes = sizes.concat(model.context || []);
+    if (saved && sizes.indexOf(saved) < 0) sizes = sizes.concat(saved).sort(function (a, b) { return a - b; });
+    sizes.forEach(function (tokens) {
       picker.appendChild(make('option', '', room(tokens) + (tokens === model.context ? ' (most)' : ''))).value = tokens;
     });
-    picker.value = contextFor(model.key) || '';
+    picker.value = saved || '';
     picker.addEventListener('change', function () {
-      var all = recall('llm-context') || {};
-      if (picker.value) all[model.key] = Number(picker.value);
-      else delete all[model.key];
-      store('llm-context', all);
+      var settings = loadSettings(model.key);
+      if (picker.value) settings[CONTEXT] = Number(picker.value);
+      else delete settings[CONTEXT];
+      keepLoadSettings(model.key, settings);
+      if (model.key === chat.model) { fieldsFor = ''; showFields(); }
       if (loaded) drawModels();
     });
+    var more = iconButton('tune', 'Load settings of ' + model.name, function () { askLoad(model); });
+    more.disabled = Boolean(busyNow);
+    actions.appendChild(more);
 
     var load = textButton(loaded ? 'Reload' : 'Load', loaded ? 'button-outlined' : 'button-filled', function () { loadModel(model.key, true); });
-    /* Loading it again is only of use for another length. */
-    if (!loaded || (contextFor(model.key) && contextFor(model.key) !== loaded.context)) actions.appendChild(load);
+    /* Here, loading it again is only of use for another length. Some lengths are
+       rounded up when the model is loaded. */
+    if (!loaded || (saved && Math.abs(saved - loaded.context) >= 256)) actions.appendChild(load);
     load.disabled = Boolean(busyNow);
     load.classList.toggle('is-loading', busyNow === model.key);
     if (loaded) {
@@ -705,6 +1061,7 @@
     try {
       var answer = await Api.models();
       models = answer.models;
+      server = { threads: answer.threads, arguments: answer.arguments };
       find('[data-address]').textContent = answer.address;
       offline.hidden = true;
     } catch (error) {
@@ -721,6 +1078,7 @@
     if (!chat.model && !chat.messages.length) chat.model = newChat().model;
     fillModels();
     showThinking();
+    showFields();
     drawModels();
   }
 
@@ -991,7 +1349,7 @@
       return 'File: ' + file.name + '\n````\n' + file.text + '\n````\n\n';
     }).join('') + message.text;
     var images = sees ? message.images : [];
-    return images.map(function (image) { return { type: 'image_url', image_url: { url: image.url } }; })
+    return images.map(function (image) { return { type: 'image', name: image.name, url: image.url }; })
       .concat(text ? [{ type: 'text', text: text }] : []);
   }
 
@@ -1009,24 +1367,17 @@
     });
     turns.forEach(function (turn) {
       var onlyText = turn.content.every(function (part) { return part.type === 'text'; });
-      if (onlyText) turn.content = turn.content.map(function (part) { return part.text; }).join('\n\n');
+      if (onlyText) turn.content = [{ type: 'text', text: turn.content.map(function (part) { return part.text; }).join('\n\n') }];
     });
-    if (target.options.system.trim()) turns.unshift({ role: 'system', content: target.options.system });
+    if (target.options.system.trim()) turns.unshift({ role: 'system', content: [{ type: 'text', text: target.options.system }] });
     return turns;
   }
 
   function request(target, model, messages) {
-    var options = target.options;
-    var body = { messages: conversation(target, messages, model.vision) };
-    if (options.limit) body.max_tokens = options.limit;
-    if (options.sampling.on) {
-      Object.keys(SAMPLERS).forEach(function (id) { body[SAMPLERS[id]] = options.sampling[id]; });
-    }
-    /* Without it the model does what it does by default. */
-    if (model.thinking.options.indexOf(options.thinking) > -1) {
-      body.reasoning_effort = { off: 'none', on: 'medium' }[options.thinking] || options.thinking;
-    }
-    return body;
+    return {
+      messages: conversation(target, messages, model.vision),
+      settings: Object.assign({}, target.options.set, thinkingSettings(model, target.options.thinking))
+    };
   }
 
   /* Without an index, it is a new reply at the end. With one, it is another version
@@ -1099,7 +1450,7 @@
     save(target);
 
     try {
-      var loaded = await Api.load({ model: model.key, context: contextFor(model.key), alone: alone.checked }, mine.stop.signal);
+      var loaded = await Api.load({ model: model.key, settings: allowed(loadSettings(model.key)), alone: alone.checked }, mine.stop.signal);
       if (!model.loaded.length) refreshModels();
       mine.stage = 'wait';
       showModel();
@@ -1108,16 +1459,15 @@
       body.model = loaded.id;
       started = performance.now();
       await Api.reply(body, mine.stop.signal, function (piece) {
-        if (piece.usage) {
-          version.tokens = tokensBefore + piece.usage.completion_tokens;
-          version.total = piece.usage.total_tokens;
-          pieces = piece.usage.completion_tokens;
+        if (piece.finish) {
+          version.finish = piece.finish;
+          if (piece.tokens) version.tokens = tokensBefore + (pieces = piece.tokens);
+          if (piece.total) version.total = piece.total;
         }
-        if (piece.finish) version.finish = piece.finish;
         if (!piece.text && !piece.thinking) return;
         last = performance.now();
         if (!first) first = last;
-        if (!piece.usage) pieces++;
+        pieces++;
         if (piece.thinking) thinking += piece.thinking;
         if (piece.text) raw += piece.text;
         if (!version.thought && !longer) {
@@ -1309,6 +1659,7 @@
     try {
       var answer = await Api.read(target.id);
       if (chat !== target || target._saving || (running && running.chat === target) || find('.edit')) return;
+      answer.chat.options = upgrade(answer.chat.options);
       Object.assign(target, answer.chat, { version: answer.version });
       fillModels();
       showOptions();

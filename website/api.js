@@ -14,7 +14,7 @@
     }
     if (response.ok) return response;
     var body = await response.json().catch(function () { return null; });
-    var error = new Error(body && body.error ? body.error :
+    var error = new Error(body && body.error ? reason(body.error) :
       'This needs the page to be served by backend/server.py. If it was updated, start it again.');
     /* The chat is not the one that was opened. */
     error.conflict = response.status === 409;
@@ -50,10 +50,23 @@
     return inner ? inner[1] : text;
   }
 
+  /* Why a reply ended, as LM Studio calls it. */
+  var FINISH = { maxPredictedTokensReached: 'length', contextLengthReached: 'length', userStopped: 'stopped' };
+  var FAILED = { failed: 'LM Studio could not finish the reply', modelUnloaded: 'The model was unloaded' };
+
   window.Api = {
-    /* { address, models }. backend/lmstudio.py has what is in a model. */
+    /* { address, threads, arguments, models }. "threads" is how many the computer has,
+       if that is known, and "arguments" whether llama.cpp's can be set from here.
+       backend/lmstudio.py has what is in a model. */
     models: function () { return get('/api/models'); },
-    /* Takes { model, context, alone, again }, returns { id }. */
+    /* { load, asked, reply }: what a model was loaded with, the part of it that was
+       asked for from here, and what its replies go by. settings.js has what is in them. */
+    settings: function (id) { return get('/api/settings?' + new URLSearchParams({ id: id })); },
+    /* Takes { model, settings }, returns { gpu, total, fits }, the first two in bytes. */
+    estimate: function (wanted) { return send('POST', '/api/estimate', wanted); },
+    /* How long a text is for a loaded model: { tokens } */
+    count: function (id, text) { return send('POST', '/api/count', { id: id, text: text }); },
+    /* Takes { model, settings, alone, again }, returns { id }. */
     load: function (wanted, signal) { return send('POST', '/api/load', wanted, signal); },
     unload: function (id) { return send('POST', '/api/unload', { id: id }); },
 
@@ -65,8 +78,8 @@
     save: function (id, chat, version) { return send('PUT', address(id), { chat: chat, version: version }); },
     remove: function (id) { return send('DELETE', address(id), {}); },
 
-    /* Gets a reply, calling "got" with each piece: { text, thinking, finish, usage },
-       of which most are missing each time. */
+    /* Gets a reply to { model, settings, messages }. Calls "got" with each piece,
+       { text } or { thinking }, and at the end with { finish, tokens, total }. */
     reply: async function (body, signal, got) {
       var response = await open('/api/reply', sending('POST', body, signal));
       var reader = response.body.getReader();
@@ -87,17 +100,14 @@
         lines.forEach(function (line) {
           if (line.indexOf('data:') !== 0) return;
           var data = line.slice(5).trim();
-          if (data === '[DONE]') { done = true; return; }
-          var event = JSON.parse(data);
-          if (event.error) throw new Error(reason(event.error));
-          var choice = event.choices && event.choices[0];
-          var delta = choice && choice.delta || {};
-          got({
-            text: delta.content,
-            thinking: delta.reasoning_content || delta.reasoning,
-            finish: choice && choice.finish_reason,
-            usage: event.usage
-          });
+          var piece = JSON.parse(data);
+          if (piece.error) throw new Error(reason(piece.error));
+          if (piece.finish) {
+            if (FAILED[piece.finish]) throw new Error(FAILED[piece.finish]);
+            done = true;
+            piece.finish = FINISH[piece.finish] || 'stop';
+          }
+          got(piece);
         });
       }
       if (!done) throw new Error('The connection to LM Studio broke off before the reply was finished');

@@ -19,11 +19,13 @@
 <script src="api.js" defer></script>
 <script src="tex.js" defer></script>
 <script src="markdown.js" defer></script>
+<script src="settings.js" defer></script>
 <script src="script.js" defer></script>
 </head>
 <!--
   The Wavefront kit runs the fields, tabs and steppers. script.js runs the rest of
-  the page. markdown.js shows the replies, and tex.js the math in them. api.js talks to backend/server.py,
+  the page. markdown.js shows the replies, and tex.js the math in them. settings.js has the
+  settings of LM Studio and the fields for them. api.js talks to backend/server.py,
   which keeps the chats and passes everything else on to LM Studio, at the address
   that config.toml has.
 
@@ -74,6 +76,7 @@
         <button class="button button-icon talk-narrow" type="button" aria-label="Chats" title="Chats" data-view-to="list"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#menu"/></svg></button>
         <select class="select" id="model" aria-label="Model"></select>
         <button class="button button-outlined" type="button" data-model-toggle></button>
+        <button class="button button-icon" type="button" aria-label="Load settings of this model" title="Load settings of this model" data-load-settings><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#settings"/></svg></button>
         <button class="button button-icon" type="button" aria-label="Options" title="Options" aria-pressed="true" data-options-toggle><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#tune"/></svg></button>
       </div>
 
@@ -111,72 +114,75 @@
           <button class="button button-icon" type="button" aria-label="Back to the chat" title="Back to the chat" data-view-to="chat"><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
         </div>
 
-        <div class="field">
-          <label class="field-label" for="system">System prompt</label>
-          <textarea class="textarea" id="system" rows="6" placeholder="How the model should behave"></textarea>
+        <div class="talk-preset">
+          <div class="talk-preset-head">
+            <label class="text-subtitle" for="preset">Preset</label>
+            <button class="button button-text button-sm" type="button" data-preset-discard>Discard changes</button>
+          </div>
+          <select class="select" id="preset"></select>
+          <form class="talk-preset-name" hidden>
+            <input class="input" aria-label="Name of the preset" placeholder="Name of the preset" maxlength="60" required>
+            <button class="button button-filled" type="submit">Save</button>
+            <button class="button button-icon" type="button" aria-label="Cancel" title="Cancel" data-preset-cancel><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
+          </form>
+          <div class="talk-preset-actions">
+            <button class="button button-outlined" type="button" data-preset-new><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#add"/></svg> Save preset as</button>
+            <button class="button button-icon" type="button" aria-label="Save changes to this preset" title="Save changes to this preset" data-preset-save><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#save"/></svg></button>
+            <button class="button button-icon" type="button" aria-label="Delete this preset" title="Delete this preset" data-preset-delete><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#delete"/></svg></button>
+          </div>
         </div>
 
-        <div class="field" data-thinking hidden>
-          <span class="field-label" id="thinking-label">Thinking</span>
-          <div class="segmented talk-thinking" role="group" aria-labelledby="thinking-label"></div>
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="limit">Longest reply, in tokens</label>
-          <input class="input" id="limit" type="number" data-picker min="0" max="131072" step="256" value="0" aria-describedby="limit-hint">
-          <p class="field-hint" id="limit-hint">0 is no limit. Thinking counts too</p>
-        </div>
-
-        <!-- The switch lies over the summary and is not inside it, since a summary is
-             a button itself. -->
-        <div class="switched">
-          <label class="switch"><input type="checkbox" role="switch" id="sampling" aria-label="Use this sampling"><span class="switch-track"><span class="switch-thumb"></span></span></label>
-          <details class="panel">
-            <summary class="panel-summary">Sampling</summary>
+        <!-- settings.js makes the fields in these. -->
+        <div class="panel-group">
+          <details class="panel" data-section="system">
+            <summary class="panel-summary"><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#text_fields"/></svg> System prompt</summary>
             <div class="panel-content">
-            <p class="field-hint">While off, the model's own settings in LM Studio are used</p>
-          <div class="field">
-            <label class="field-label" for="temperature">Temperature</label>
-            <div class="slider-row" data-slider-box>
-              <input class="slider" type="range" aria-label="Temperature slider" min="0.00" max="2.00" step="0.05" value="0.80">
-              <input class="input" id="temperature" type="number" data-picker min="0.00" max="2.00" step="0.05" value="0.80">
+              <textarea class="textarea" id="system" rows="6" placeholder="How the model should behave" aria-label="System prompt"></textarea>
+              <div class="talk-system-foot">
+                <span class="text-caption text-muted" data-system-count></span>
+                <button class="button button-text button-sm" type="button" title="Edit it in a larger field (Ctrl+E)" data-editor><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#open_in_full"/></svg> Editor</button>
+              </div>
             </div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="top-p">Top P</label>
-            <div class="slider-row" data-slider-box>
-              <input class="slider" type="range" aria-label="Top P slider" min="0.00" max="1.00" step="0.01" value="0.95">
-              <input class="input" id="top-p" type="number" data-picker min="0.00" max="1.00" step="0.01" value="0.95">
+          </details>
+          <details class="panel" data-section="reasoning">
+            <summary class="panel-summary"><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#lightbulb"/></svg> Reasoning</summary>
+            <div class="panel-content">
+              <div class="field" data-thinking hidden>
+                <span class="setting-name" id="thinking-label">Thinking</span>
+                <div class="segmented talk-thinking" role="group" aria-labelledby="thinking-label"></div>
+              </div>
+              <div class="settings-list" data-fields="reasoning"></div>
             </div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="top-k">Top K</label>
-            <div class="slider-row" data-slider-box>
-              <input class="slider" type="range" aria-label="Top K slider" min="0" max="200" step="1" value="40">
-              <input class="input" id="top-k" type="number" data-picker min="0" max="200" step="1" value="40" aria-describedby="top-k-hint">
+          </details>
+          <details class="panel" data-section="settings">
+            <summary class="panel-summary"><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#construction"/></svg> Settings</summary>
+            <div class="panel-content">
+              <div class="settings-list" data-fields="settings"></div>
             </div>
-            <p class="field-hint" id="top-k-hint">0 turns it off</p>
-          </div>
-          <div class="field">
-            <label class="field-label" for="min-p">Min P</label>
-            <div class="slider-row" data-slider-box>
-              <input class="slider" type="range" aria-label="Min P slider" min="0.00" max="1.00" step="0.01" value="0.05">
-              <input class="input" id="min-p" type="number" data-picker min="0.00" max="1.00" step="0.01" value="0.05">
+          </details>
+          <details class="panel" data-section="sampling">
+            <summary class="panel-summary"><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#tune"/></svg> Sampling</summary>
+            <div class="panel-content">
+              <div class="settings-list" data-fields="sampling"></div>
             </div>
-          </div>
-          <div class="field">
-            <label class="field-label" for="repeat-penalty">Repeat penalty</label>
-            <div class="slider-row" data-slider-box>
-              <input class="slider" type="range" aria-label="Repeat penalty slider" min="1.00" max="2.00" step="0.01" value="1.10">
-              <input class="input" id="repeat-penalty" type="number" data-picker min="1.00" max="2.00" step="0.01" value="1.10" aria-describedby="repeat-penalty-hint">
+          </details>
+          <details class="panel" data-section="structured">
+            <summary class="panel-summary"><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#code"/></svg> Structured output</summary>
+            <div class="panel-content">
+              <div class="settings-list" data-fields="structured"></div>
             </div>
-            <p class="field-hint" id="repeat-penalty-hint">1 turns it off</p>
-          </div>
+          </details>
+          <details class="panel" data-section="drafting">
+            <summary class="panel-summary"><svg class="icon icon-sm" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#bolt"/></svg> Speculative decoding</summary>
+            <div class="panel-content">
+              <div class="settings-list" data-fields="drafting"></div>
+              <p class="field-hint" data-drafting-hint></p>
+              <button class="button button-outlined" type="button" data-drafting-reload hidden>Reload the model</button>
             </div>
           </details>
         </div>
 
-        <p class="text-caption text-muted">These belong to this chat. A new chat starts with the ones you used last.</p>
+        <p class="text-caption text-muted">These belong to this chat. A new chat starts with the ones you used last. What you leave alone goes by the model's own settings in LM Studio.</p>
       </div>
     </section>
   </div>
@@ -215,6 +221,34 @@
   </div>
 
 </main>
+
+<!-- How a model is loaded. settings.js makes the fields. -->
+<dialog class="dialog dialog-lg dialog-divided load" id="load" aria-labelledby="load-title">
+  <div class="dialog-header">
+    <h2 class="dialog-title text-truncate" id="load-title"></h2>
+    <button class="button button-icon" type="button" aria-label="Close" title="Close" data-dialog-close><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
+  </div>
+  <p class="load-memory" role="status"></p>
+  <div class="dialog-body"><div class="settings-list"></div></div>
+  <div class="load-foot">
+    <div class="load-switches">
+      <label class="switch"><input type="checkbox" role="switch" id="load-remember"><span class="switch-track"><span class="switch-thumb"></span></span><span>Remember for this model</span></label>
+      <label class="switch"><input type="checkbox" role="switch" id="load-advanced"><span class="switch-track"><span class="switch-thumb"></span></span><span>Show advanced settings</span></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="button button-text" type="button" data-dialog-close>Cancel</button>
+      <button class="button button-filled" type="button" title="Ctrl+Enter" data-load-go>Load model</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="dialog dialog-lg" id="editor" aria-labelledby="editor-title">
+  <div class="dialog-header">
+    <h2 class="dialog-title" id="editor-title">System prompt</h2>
+    <button class="button button-icon" type="button" aria-label="Close" title="Close" data-dialog-close><svg class="icon" aria-hidden="true"><use href="../vendored/web-design-wavefront/assets/icons.svg#close"/></svg></button>
+  </div>
+  <div class="dialog-body"><textarea class="textarea" rows="18" aria-labelledby="editor-title" data-autofocus></textarea></div>
+</dialog>
 
 </body>
 </html>
