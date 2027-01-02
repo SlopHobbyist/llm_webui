@@ -70,6 +70,7 @@ def reason(status, data):
 
 
 class LmStudio:
+    id = "lmstudio"
     name = "LM Studio"
 
     def __init__(self, address):
@@ -126,6 +127,10 @@ class LmStudio:
                 raise ApiError(504, "LM Studio took too long to answer") from None
             except OSError:
                 raise ApiError(502, "LM Studio closed the connection") from None
+
+    def is_there(self):
+        """Whether it can be picked. Its server may still have to be started."""
+        return True
 
     def is_here(self):
         """Whether it runs on this same computer."""

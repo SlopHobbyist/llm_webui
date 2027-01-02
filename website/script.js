@@ -120,8 +120,8 @@
   var chat = null;
   var chats = [];
   var models = [];
-  /* What the server said along with the models: threads, arguments and problems. */
-  var server = { problems: [] };
+  /* What the server said along with the models, as in Api.models. */
+  var server = { backend: null, backends: [] };
   /* The reply that is being written: { chat, message, version, stage, stop, paint }.
      There is one at a time, and it goes on while another chat is open. */
   var running = null;
@@ -790,35 +790,31 @@
         if (Boolean(model.loaded.length) !== kind[1]) return;
         options.push({
           value: model.key,
-          label: model.name + (model.parameters && model.name.indexOf(model.parameters) < 0 ? ' · ' + model.parameters : '') +
-            (model.backend === 'Strata' ? ' · Strata' : ''),
+          label: model.name + (model.parameters && model.name.indexOf(model.parameters) < 0 ? ' · ' + model.parameters : ''),
           group: kind[0]
         });
       });
     });
     if (!findModel(chat.model)) {
-      options.unshift({ value: chat.model, label: models.length && chat.model ? nameOf(chat.model) + ' (not available)' : 'Pick a model' });
+      options.unshift({ value: chat.model, label: models.length && chat.model ? missing(chat.model) : 'Pick a model' });
     }
     modelBox.show(options, chat.model);
     showModel();
   }
 
-  /* The name of a model that is not in the list. Strata's have it in their key. */
-  function nameOf(key) { return key.replace(/^strata:/, ''); }
-
-  /* A backend that does not answer only matters here if the chat's model could be one
-     of its own. The Models tab always says so. */
-  function showProblems() {
-    offline.hidden = !server.problems.length || Boolean(findModel(chat.model));
-    if (!offline.hidden) find('.banner-text', offline).textContent = server.problems.join('. ');
+  /* What to call a model that is not in the list. Strata's have their name in the key. */
+  function missing(key) {
+    var id = /^strata:/.test(key) ? 'strata' : 'lmstudio';
+    var other = id !== server.backend && server.backends.find(function (one) { return one.id === id; });
+    return key.replace(/^strata:/, '') + (other ? ' (needs ' + other.name + ')' : ' (no longer there)');
   }
 
   /* All that depends on the model and on whether it is loaded. */
   function showModel() {
-    showProblems();
     var model = findModel(chat.model);
     var loaded = Boolean(model && model.loaded.length);
     var wait = Boolean(loading || (running && running.stage === 'load'));
+    showBackends();
     modelToggle.textContent = loaded ? 'Unload' : 'Load';
     modelToggle.disabled = !model || wait;
     modelToggle.classList.toggle('is-loading', wait);
@@ -1096,8 +1092,7 @@
     var loaded = models.filter(function (model) { return model.loaded.length; });
     unloadAll.disabled = !loaded.length || Boolean(busyNow);
     find('[data-models-status]').textContent = shown.length + (shown.length === 1 ? ' model' : ' models') +
-      (loaded.length ? ', ' + loaded.length + ' loaded' : ', none loaded') +
-      server.problems.map(function (problem) { return '. ' + problem; }).join('');
+      (loaded.length ? ', ' + loaded.length + ' loaded' : ', none loaded');
   }
 
   function modelRow(model, busyNow) {
@@ -1141,14 +1136,22 @@
   document.getElementById('tab-models').addEventListener('click', drawModels);
 
   var modelsBefore = '';
+  var refreshes = 0;
   async function refreshModels() {
+    var mine = ++refreshes;
     try {
       var answer = await Api.models();
-      models = answer.models;
-      server = { threads: answer.threads, arguments: answer.arguments, problems: answer.problems };
+      /* A later one can be of another backend. */
+      if (mine !== refreshes) return;
+      var before = server.backend;
+      server = answer;
       find('[data-address]').textContent = answer.address;
-      find('[data-strata]').textContent = answer.strata ? 'installed' : 'not installed';
+      /* While the same one does not answer, its models stay as they were. */
+      if (!answer.problem || answer.backend !== before) models = answer.models;
+      offline.hidden = !answer.problem;
+      find('.banner-text', offline).textContent = answer.problem || '';
     } catch (error) {
+      if (mine !== refreshes) return;
       find('.banner-text', offline).textContent = error.message;
       offline.hidden = false;
       /* So that the banner goes once there is an answer again. */
@@ -1156,16 +1159,49 @@
       return;
     }
     /* Drawing them again would take the focus from what is in them. */
-    var now = JSON.stringify([models, server, loading, running && running.stage]);
+    var now = JSON.stringify([models, server.backend, server.backends, server.threads, server.arguments, loading, running && running.stage]);
     if (now === modelsBefore) return;
     modelsBefore = now;
     if (!chat) return;
-    /* The page opened before LM Studio did, or there were no presets yet. */
-    if (!chat.model && !chat.messages.length) chat.model = newChat().model;
+    /* The page opened before the backend did, or another one is in use now. */
+    if (!findModel(chat.model) && !chat.messages.length) chat.model = newChat().model;
     fillModels();
     showThinking();
     showFields();
     drawModels();
+  }
+
+  /* --- Which backend --- */
+  var backendDialog = document.getElementById('backend');
+
+  function showBackends() {
+    each('[data-backends]', function (group) {
+      group.replaceChildren.apply(group, server.backends.map(function (one) {
+        var button = textButton(one.name + (one.there ? '' : ' (not installed)'), '', function () { pickBackend(one.id); });
+        button.setAttribute('aria-pressed', String(one.id === server.backend));
+        /* What is being loaded or written is still from the one before. */
+        button.disabled = !one.there || Boolean(loading || running);
+        return button;
+      }));
+    });
+    /* Nothing works without one, so this stays until there is a pick, here or on
+       another device. */
+    var asks = server.backends.length > 0 && !server.backend;
+    if (asks && !backendDialog.open) UI.openDialog(backendDialog);
+    if (!asks && backendDialog.open) UI.closeDialog(backendDialog);
+  }
+  backendDialog.addEventListener('cancel', function (event) { event.preventDefault(); });
+  /* A browser lets a second Escape through. */
+  backendDialog.addEventListener('close', showBackends);
+
+  async function pickBackend(id) {
+    if (id === server.backend) return;
+    each('[data-backends] > .button', function (button) { button.disabled = true; });
+    try {
+      await Api.pick(id);
+    } catch (error) { fail(error); }
+    await refreshModels();
+    showBackends();
   }
 
   modelSearch.addEventListener('input', drawModels);

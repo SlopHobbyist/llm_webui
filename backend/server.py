@@ -1,5 +1,5 @@
 """Serves the page, keeps the chats, and passes on what the page asks of LM Studio
-and Strata.
+or Strata.
 
 They are asked from here and not by the page itself, so that only this server has
 to be reachable from other devices.
@@ -30,6 +30,8 @@ from strata import Strata
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config.toml"
+# The backend that was picked on the page.
+PICKED = ROOT / "backend.json"
 LMSTUDIO = "http://127.0.0.1:1234"
 STRATA = "strata"
 PORT = 8001
@@ -40,7 +42,7 @@ SERVED = [ROOT / "website", ROOT / "vendored"]
 MAX_BODY = 200 * 1024 * 1024
 
 # main() puts in what config.toml and the command line say.
-backends = Backends(LmStudio(LMSTUDIO), Strata(STRATA))
+backends = Backends(LmStudio(LMSTUDIO), Strata(STRATA), PICKED)
 chats = Chats(ROOT / "chats")
 
 
@@ -109,10 +111,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
 
     def models(self):
-        models, problems = backends.models()
-        return {"address": backends.lmstudio.address, "strata": bool(backends.strata.command),
-                "threads": backends.lmstudio.threads(), "arguments": self.is_here(),
-                "models": models, "problems": problems}
+        used, models, problem = backends.models()
+        return {"backend": used and used.id,
+                "backends": [{"id": backend.id, "name": backend.name, "there": backend.is_there()}
+                             for backend in backends.all],
+                "address": backends.lmstudio.address, "threads": backends.lmstudio.threads(),
+                "arguments": self.is_here(), "models": models, "problem": problem}
 
     def estimate(self, key, settings):
         backend = backends.of(key)
@@ -165,6 +169,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         self.change({
+            "/api/backend": lambda _, body: self.answer(lambda: backends.pick(body.get("id"))),
             "/api/load": lambda _, body: self.answer(lambda: backends.load(
                 body.get("model"), body.get("settings"), body.get("alone") is not False, body.get("again") is True,
                 self.is_here())),
@@ -254,6 +259,8 @@ def main():
     parser = argparse.ArgumentParser(description="Serves LLM WebUI.",
                                      epilog="These go before what config.toml says.")
     parser.add_argument("--port", type=int, default=config.get("port", PORT), help="the port for the page")
+    parser.add_argument("--backend", choices=[backend.id for backend in backends.all],
+                        help="what runs the models. Without it, that is what was last picked on the page")
     parser.add_argument("--lmstudio", default=config.get("lmstudio", LMSTUDIO),
                         help="the address of LM Studio's server")
     parser.add_argument("--strata", default=config.get("strata", STRATA),
@@ -270,12 +277,21 @@ def main():
     # Only one that was asked for has to be there.
     if not strata.command and options.strata != STRATA:
         raise SystemExit(f"There is no Strata at {options.strata}")
-    backends = Backends(lmstudio, strata)
+    backends = Backends(lmstudio, strata, PICKED)
+    if options.backend:
+        try:
+            backends.pick(options.backend, keep=False)
+        except ApiError as error:
+            raise SystemExit(str(error)) from None
+    else:
+        backends.pick_last()
     try:
         server = Server(("::", options.port), Handler)
     except OSError:
         raise SystemExit(f"Port {options.port} is taken. Is another server still running?") from None
-    for problem in backends.models()[1]:
+    used, _, problem = backends.models()
+    print(f"The models are from {used.name}" if used else "The page will ask which backend to use", flush=True)
+    if problem:
         print(problem, flush=True)
     print(f"LLM WebUI is at http://localhost:{options.port}/", flush=True)
     try:

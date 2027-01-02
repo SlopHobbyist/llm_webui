@@ -57,12 +57,15 @@
   var FAILED = { failed: 'LM Studio could not finish the reply', modelUnloaded: 'The model was unloaded' };
 
   window.Api = {
-    /* { address, strata, threads, arguments, models, problems }. "address" is LM
-       Studio's, and "strata" whether that is installed. "threads" is how many the
-       computer has, if that is known, and "arguments" whether llama.cpp's can be set
-       from here. "problems" has what went wrong, for each backend that did not answer.
-       backend/lmstudio.py has what is in a model. */
+    /* { backend, backends, address, threads, arguments, models, problem }. "backend" is
+       the id of the one in use, or null while none is picked, and "backends" has
+       { id, name, there } for each, with whether it is installed. "address" is LM
+       Studio's. "threads" is how many the computer has, if that is known, and
+       "arguments" whether llama.cpp's can be set from here. "problem" is what went
+       wrong if the backend did not answer. backend/lmstudio.py has what is in a model. */
     models: function () { return get('/api/models'); },
+    /* Puts a backend in use, for every device. */
+    pick: function (id) { return send('POST', '/api/backend', { id: id }); },
     /* { load, asked, reply }: what a model was loaded with, the part of it that was
        asked for from here, and what its replies go by. settings.js has what is in them. */
     settings: function (id) { return get('/api/settings?' + new URLSearchParams({ id: id })); },

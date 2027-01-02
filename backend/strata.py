@@ -145,6 +145,7 @@ def thinking(family, preset):
 
 
 class Strata:
+    id = "strata"
     name = "Strata"
 
     def __init__(self, command="strata"):
@@ -153,6 +154,10 @@ class Strata:
         self.servers = {}
         # By the same, the settings that it was started with from here.
         self.asked = {}
+
+    def is_there(self):
+        """Whether it can be picked."""
+        return bool(self.command)
 
     def owns(self, key):
         return isinstance(key, str) and key.startswith(PREFIX)
@@ -238,8 +243,6 @@ class Strata:
 
     def models(self):
         """The presets, and what runs without being one."""
-        if not self.command:
-            return []
         rows = self.running()
         found = []
         servers = {}
@@ -282,7 +285,7 @@ class Strata:
             "key": key,
             "name": preset["name"],
             "backend": self.name,
-            "detail": " ".join(filter(None, ["Strata:", family, build])),
+            "detail": " ".join(filter(None, [family, build])),
             "publisher": "",
             "parameters": "",
             "quantization": "",

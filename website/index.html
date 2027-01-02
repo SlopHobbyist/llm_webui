@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>LLM WebUI</title>
-<meta name="description" content="Chat panel for the local models in LM Studio and Strata.">
+<meta name="description" content="Chat panel for the local models in LM Studio or Strata.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e2021'/%3E%3Cpath d='M6 8h20v13H14l-5 5v-5H6z' fill='%232196f3'/%3E%3Cpath d='M10 12h12v2H10zM10 16h8v2h-8z' fill='%231e2021'/%3E%3C/svg%3E">
 <!-- Dark only. The kit applies the theme it finds in storage, which another
      page on this address may have set, so its answer is put back. -->
@@ -28,7 +28,7 @@
   the page. markdown.js shows the replies, and tex.js the math in them. settings.js has the
   settings of LM Studio and Strata and the fields for them. dropdown.js makes the dropdowns, which are
   empty here. api.js talks to backend/server.py,
-  which keeps the chats and passes everything else on to LM Studio and Strata.
+  which keeps the chats and passes everything else on to LM Studio or Strata.
 
   The chats and the models start out empty here and are filled from there.
 
@@ -215,6 +215,11 @@
   <div class="tab-panel settings" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
     <section class="card settings-card" aria-label="Settings">
       <div class="field">
+        <span class="setting-name" id="backend-label">Backend</span>
+        <div class="segmented" role="group" aria-labelledby="backend-label" aria-describedby="backend-hint" data-backends></div>
+        <p class="field-hint" id="backend-hint">What runs the models. This counts for every device, unlike the settings below</p>
+      </div>
+      <div class="field">
         <label class="switch"><input type="checkbox" role="switch" id="alone" aria-describedby="alone-hint" checked><span class="switch-track"><span class="switch-thumb"></span></span><span>One model at a time</span></label>
         <p class="field-hint" id="alone-hint">Unloads the other models before it loads one, so that they do not share the VRAM</p>
       </div>
@@ -226,7 +231,7 @@
         <label class="switch"><input type="checkbox" role="switch" id="open-thinking" aria-describedby="open-thinking-hint"><span class="switch-track"><span class="switch-thumb"></span></span><span>Show thinking as it is written</span></label>
         <p class="field-hint" id="open-thinking-hint">While off, it is folded away and can be opened above each reply</p>
       </div>
-      <p class="text-body-2 text-muted">LM Studio is at <span data-address>an unknown address</span>. Strata is <span data-strata>not known yet</span>. These settings are remembered on this device.</p>
+      <p class="text-body-2 text-muted">LM Studio is at <span data-address>an unknown address</span>. The settings other than the backend are remembered on this device.</p>
     </section>
   </div>
 
@@ -249,6 +254,15 @@
       <button class="button button-text" type="button" data-dialog-close>Cancel</button>
       <button class="button button-filled" type="button" title="Ctrl+Enter" data-load-go>Load model</button>
     </div>
+  </div>
+</dialog>
+
+<!-- Until a backend is picked. It cannot be closed without that. -->
+<dialog class="dialog" id="backend" aria-labelledby="backend-title">
+  <div class="dialog-header"><h2 class="dialog-title" id="backend-title">Which backend do you use?</h2></div>
+  <div class="dialog-body">
+    <p>It runs the models. You can switch later in the Settings tab.</p>
+    <div class="segmented backend-picks" role="group" aria-labelledby="backend-title" data-backends></div>
   </div>
 </dialog>
 

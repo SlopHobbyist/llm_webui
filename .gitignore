@@ -114,3 +114,6 @@ lighthouse/
 
 # Address and port of this computer
 /config.toml
+
+# The backend that was picked on the page
+/backend.json
