@@ -184,7 +184,7 @@ math { font-size: 1.1em; }
 .talk-preset-actions, .talk-preset-name { display: flex; gap: var(--space-2); }
 .talk-preset-actions > :first-child, .talk-preset-name > .input { flex: 1 1 auto; min-width: 0; }
 
-/* --- The settings of LM Studio, in the options and in the load dialog --------- */
+/* --- The settings of a model, in the options and in the load dialog --------- */
 .settings-list { display: flex; flex-direction: column; gap: var(--space-4); color: var(--color-on-surface); }
 .setting { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .setting-head { display: flex; align-items: center; gap: var(--space-1); min-height: var(--size-control); }

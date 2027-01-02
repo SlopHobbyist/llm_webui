@@ -4,6 +4,10 @@
 # The address of LM Studio's server, which its Developer tab shows.
 #lmstudio = 'http://127.0.0.1:1234'
 
+# Strata's command, or the folder that it is installed in. Only needed if it is not
+# found by itself.
+#strata = 'C:\Users\me\AppData\Local\Strata'
+
 # The folder that chats are saved in. By default, "chats" beside this file.
 #chats = 'D:\chats'
 

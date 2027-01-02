@@ -1,12 +1,13 @@
-"""Serves the page, keeps the chats, and passes on what the page asks of LM Studio.
+"""Serves the page, keeps the chats, and passes on what the page asks of LM Studio
+and Strata.
 
-LM Studio is asked from here and not by the page itself, so that only this
-server has to be reachable from other devices.
+They are asked from here and not by the page itself, so that only this server has
+to be reachable from other devices.
 
 Run "python backend/server.py", then open http://localhost:8001/. It needs
 nothing but Python. It is open to the whole network and asks for no password.
 
-Where LM Studio is comes from config.toml. See config.example.toml.
+Where they are comes from config.toml. See config.example.toml.
 """
 
 import argparse
@@ -21,13 +22,16 @@ from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from backends import Backends
 from chats import Chats
 from errors import ApiError
 from lmstudio import LmStudio
+from strata import Strata
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config.toml"
 LMSTUDIO = "http://127.0.0.1:1234"
+STRATA = "strata"
 PORT = 8001
 
 # The page uses these two folders. Nothing else in the repository is served.
@@ -36,7 +40,7 @@ SERVED = [ROOT / "website", ROOT / "vendored"]
 MAX_BODY = 200 * 1024 * 1024
 
 # main() puts in what config.toml and the command line say.
-lmstudio = LmStudio(LMSTUDIO)
+backends = Backends(LmStudio(LMSTUDIO), Strata(STRATA))
 chats = Chats(ROOT / "chats")
 
 
@@ -92,10 +96,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
         elif route == "/api/models":
-            self.answer(lambda: {"address": lmstudio.address, "threads": lmstudio.threads(),
-                                 "arguments": self.is_here(), "models": lmstudio.models()})
+            self.answer(self.models)
         elif route == "/api/settings":
-            self.answer(lambda: lmstudio.settings(name))
+            self.answer(lambda: backends.of(name).settings(name))
         elif route == "/api/chats":
             self.answer(lambda: {"chats": chats.list()})
         elif route == "/api/chat":
@@ -104,6 +107,17 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
         else:
             self.send_error(404)
+
+    def models(self):
+        models, problems = backends.models()
+        return {"address": backends.lmstudio.address, "strata": bool(backends.strata.command),
+                "threads": backends.lmstudio.threads(), "arguments": self.is_here(),
+                "models": models, "problems": problems}
+
+    def estimate(self, key, settings):
+        backend = backends.of(key)
+        backend.check_load(settings, self.is_here())
+        return backend.estimate(key, settings)
 
     def do_HEAD(self):
         if self.is_served():
@@ -151,13 +165,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         self.change({
-            "/api/load": lambda _, body: self.answer(lambda: lmstudio.load(
+            "/api/load": lambda _, body: self.answer(lambda: backends.load(
                 body.get("model"), body.get("settings"), body.get("alone") is not False, body.get("again") is True,
                 self.is_here())),
-            "/api/estimate": lambda _, body: self.answer(lambda: lmstudio.estimate(
-                body.get("model"), body.get("settings"), self.is_here())),
-            "/api/count": lambda _, body: self.answer(lambda: lmstudio.count(body.get("id"), str(body.get("text")))),
-            "/api/unload": lambda _, body: self.answer(lambda: lmstudio.unload(body.get("id"))),
+            "/api/estimate": lambda _, body: self.answer(lambda: self.estimate(
+                body.get("model"), body.get("settings"))),
+            "/api/count": lambda _, body: self.answer(lambda: backends.of(body.get("id")).count(
+                body["id"], str(body.get("text")))),
+            "/api/unload": lambda _, body: self.answer(lambda: backends.of(body.get("id")).unload(body["id"])),
             "/api/reply": lambda _, body: self.reply(body),
         })
 
@@ -170,7 +185,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
 
         try:
-            lmstudio.reply(body, self.connection, begin, self.wfile.write)
+            backends.of(body.get("model")).reply(body, self.connection, begin, self.wfile.write)
         except ApiError as error:
             self.send_json({"error": str(error)}, error.status)
 
@@ -220,7 +235,7 @@ def read_config():
     except (OSError, ValueError) as error:
         raise SystemExit(f"Could not read {CONFIG.name}: {error}\n"
                          "Addresses and paths have to be in 'single quotes'.") from None
-    types = {"lmstudio": str, "chats": str, "port": int}
+    types = {"lmstudio": str, "strata": str, "chats": str, "port": int}
     for name, value in config.items():
         if name not in types:
             raise SystemExit(f"{CONFIG.name} has an unknown setting: {name}")
@@ -234,13 +249,15 @@ def read_config():
 
 
 def main():
-    global lmstudio
+    global backends
     config = read_config()
     parser = argparse.ArgumentParser(description="Serves LLM WebUI.",
                                      epilog="These go before what config.toml says.")
     parser.add_argument("--port", type=int, default=config.get("port", PORT), help="the port for the page")
     parser.add_argument("--lmstudio", default=config.get("lmstudio", LMSTUDIO),
                         help="the address of LM Studio's server")
+    parser.add_argument("--strata", default=config.get("strata", STRATA),
+                        help="Strata's command, or the folder that it is installed in")
     parser.add_argument("--chats", type=Path, default=config.get("chats", chats.folder),
                         help="the folder that chats are saved in")
     options = parser.parse_args()
@@ -249,14 +266,17 @@ def main():
         lmstudio = LmStudio(options.lmstudio)
     except ValueError as error:
         raise SystemExit(f"{options.lmstudio} is not an address for LM Studio: {error}") from None
+    strata = Strata(options.strata)
+    # Only one that was asked for has to be there.
+    if not strata.command and options.strata != STRATA:
+        raise SystemExit(f"There is no Strata at {options.strata}")
+    backends = Backends(lmstudio, strata)
     try:
         server = Server(("::", options.port), Handler)
     except OSError:
         raise SystemExit(f"Port {options.port} is taken. Is another server still running?") from None
-    try:
-        lmstudio.models()
-    except ApiError as error:
-        print(error, flush=True)
+    for problem in backends.models()[1]:
+        print(problem, flush=True)
     print(f"LLM WebUI is at http://localhost:{options.port}/", flush=True)
     try:
         server.serve_forever()

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>LLM WebUI</title>
-<meta name="description" content="Chat panel for the local models in LM Studio.">
+<meta name="description" content="Chat panel for the local models in LM Studio and Strata.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e2021'/%3E%3Cpath d='M6 8h20v13H14l-5 5v-5H6z' fill='%232196f3'/%3E%3Cpath d='M10 12h12v2H10zM10 16h8v2h-8z' fill='%231e2021'/%3E%3C/svg%3E">
 <!-- Dark only. The kit applies the theme it finds in storage, which another
      page on this address may have set, so its answer is put back. -->
@@ -26,10 +26,9 @@
 <!--
   The Wavefront kit runs the fields, tabs and steppers. script.js runs the rest of
   the page. markdown.js shows the replies, and tex.js the math in them. settings.js has the
-  settings of LM Studio and the fields for them. dropdown.js makes the dropdowns, which are
+  settings of LM Studio and Strata and the fields for them. dropdown.js makes the dropdowns, which are
   empty here. api.js talks to backend/server.py,
-  which keeps the chats and passes everything else on to LM Studio, at the address
-  that config.toml has.
+  which keeps the chats and passes everything else on to LM Studio and Strata.
 
   The chats and the models start out empty here and are filled from there.
 
@@ -183,7 +182,7 @@
           </details>
         </div>
 
-        <p class="text-caption text-muted">These belong to this chat. A new chat starts with the ones you used last. What you leave alone goes by the model's own settings in LM Studio.</p>
+        <p class="text-caption text-muted">These belong to this chat. A new chat starts with the ones you used last. What you leave alone goes by the model's own settings.</p>
       </div>
     </section>
   </div>
@@ -227,7 +226,7 @@
         <label class="switch"><input type="checkbox" role="switch" id="open-thinking" aria-describedby="open-thinking-hint"><span class="switch-track"><span class="switch-thumb"></span></span><span>Show thinking as it is written</span></label>
         <p class="field-hint" id="open-thinking-hint">While off, it is folded away and can be opened above each reply</p>
       </div>
-      <p class="text-body-2 text-muted">LM Studio is at <span data-address>an unknown address</span>. These settings are remembered on this device.</p>
+      <p class="text-body-2 text-muted">LM Studio is at <span data-address>an unknown address</span>. Strata is <span data-strata>not known yet</span>. These settings are remembered on this device.</p>
     </section>
   </div>
 

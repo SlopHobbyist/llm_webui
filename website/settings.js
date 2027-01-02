@@ -1,9 +1,12 @@
-/* The settings of LM Studio: what there is to set for a model and for a reply, and
-   the fields for it. It knows nothing of chats. script.js calls window.Settings.
+/* The settings of LM Studio and Strata: what there is to set for a model and for a
+   reply, and the fields for it. It knows nothing of chats. script.js calls
+   window.Settings.
 
    A set of settings is an object from LM Studio's name for each to its value, just
-   as LM Studio takes it. It only has what the visitor changed. All else is left to
-   LM Studio, and the field shows what that is as far as the page knows. */
+   as LM Studio takes it. Strata has names of its own for how a model is loaded, and
+   backend/strata.py turns the others into what it takes. A set only has what the
+   visitor changed. All else is left to the backend, and the field shows what that is
+   as far as the page knows. */
 (function () {
   'use strict';
 
@@ -21,6 +24,7 @@
                schema, template, arguments or drafting
      usual     what LM Studio does when told nothing. Without it, that depends on the
                model or the computer
+     varies    "usual" is only so in LM Studio. Elsewhere it depends on the model
      off       what a check-... does while it is not checked
      slider    [least, most, step], if it has one
      most      may be a function, which gets what script.js passes to fields()
@@ -95,13 +99,28 @@
       hint: 'Goes before everything above. One for each line, such as --cache-reuse 64.' }
   ]);
 
+  /* How Strata starts a preset. What is not set is as the preset has it. */
+  var STRATA = [
+    { key: 'strata.context', label: 'Context length', type: 'number', min: 8192, max: 1048576, step: 1, basic: true,
+      hint: 'How many tokens of the chat the model can have in mind at once. More takes more memory.' },
+    { key: 'strata.vision', label: 'Vision', type: 'select', basic: true,
+      options: [['off', 'Off'], ['on', 'On'], ['cpu', 'On the CPU'], ['gpu', 'On the GPU']],
+      hint: 'Whether the model can see images, and what reads them. Off takes less memory.' },
+    { key: 'strata.parallel', label: 'Parallel requests', type: 'number', min: 1, max: 64, step: 1,
+      hint: 'How many replies the model can write at the same time. With some models, more than one turns off drafting.' },
+    { key: 'strata.kv', label: 'KV cache format', type: 'select', options: ['int8', 'q4_0', 'k8v4', 'fp16'].map(function (name) { return [name, name]; }),
+      hint: 'Smaller formats take less memory and are less exact. Not every model has all of them.' },
+    { key: 'strata.vramReserve', label: 'GPU memory to leave free, in MiB', type: 'number', min: 0, max: 1048575, step: 1,
+      hint: 'For other programs. Not every engine goes by it.' }
+  ];
+
   var REPLY = {
     reasoning: [
       { key: 'llm.prediction.reasoning.budgetTokens', label: 'Reasoning budget', type: 'check-number', min: 0, step: 1, start: 1024, off: 'Unrestricted',
         hint: 'The most tokens the model can think for before it has to answer.' }
     ],
     settings: [
-      { key: 'llm.prediction.temperature', label: 'Temperature', type: 'number', min: 0, step: 0.01, slider: [0, 2, 0.01], usual: 0.8,
+      { key: 'llm.prediction.temperature', label: 'Temperature', type: 'number', min: 0, step: 0.01, slider: [0, 2, 0.01], usual: 0.8, varies: true,
         hint: 'Higher is more varied, lower more predictable.' },
       { key: 'llm.prediction.maxPredictedTokens', label: 'Limit response length', type: 'check-number', min: 1, step: 1, start: 1000, off: 'No limit',
         hint: 'In tokens. Thinking counts too.' },
@@ -115,15 +134,15 @@
         hint: 'How many CPU threads write the reply.' }
     ],
     sampling: [
-      { key: 'llm.prediction.topKSampling', label: 'Top K sampling', type: 'number', min: -1, max: 500, step: 1, usual: 40,
+      { key: 'llm.prediction.topKSampling', label: 'Top K sampling', type: 'number', min: -1, max: 500, step: 1, usual: 40, varies: true,
         hint: 'Picks from this many of the likeliest tokens. 0 turns it off.' },
       { key: 'llm.prediction.repeatPenalty', label: 'Repeat penalty', type: 'check-number', min: 0, step: 0.01, start: 1.1, usual: { checked: true, value: 1 }, off: 'Off',
         hint: 'Above 1, the model repeats itself less.' },
       { key: 'llm.prediction.llama.presencePenalty', label: 'Presence penalty', type: 'check-number', min: -2, max: 2, step: 0.01, start: 0, off: 'Off',
         hint: 'Above 0, the model uses words again less, however often they were there.' },
-      { key: 'llm.prediction.topPSampling', label: 'Top P sampling', type: 'check-number', min: 0, max: 1, step: 0.01, slider: [0, 1, 0.01], start: 0.95, usual: { checked: true, value: 0.95 }, off: 'Off',
+      { key: 'llm.prediction.topPSampling', label: 'Top P sampling', type: 'check-number', min: 0, max: 1, step: 0.01, slider: [0, 1, 0.01], start: 0.95, usual: { checked: true, value: 0.95 }, off: 'Off', varies: true,
         hint: 'Picks from the likeliest tokens that together have this probability.' },
-      { key: 'llm.prediction.minPSampling', label: 'Min P sampling', type: 'check-number', min: 0, max: 1, step: 0.01, slider: [0, 1, 0.01], start: 0.05, usual: { checked: true, value: 0.05 }, off: 'Off',
+      { key: 'llm.prediction.minPSampling', label: 'Min P sampling', type: 'check-number', min: 0, max: 1, step: 0.01, slider: [0, 1, 0.01], start: 0.05, usual: { checked: true, value: 0.05 }, off: 'Off', varies: true,
         hint: 'Leaves out tokens that are less likely than this, compared to the likeliest one.' }
     ],
     structured: [
@@ -213,8 +232,8 @@
     'check-select': function (field, parts, set) { return checked(field, parts, set, TYPES.select); },
 
     select: function (field, parts, set) {
-      /* When LM Studio's own setting is unknown, that is one of the choices. */
-      var options = field.usual === undefined && !field.off ? [[undefined, 'LM Studio\'s setting']].concat(field.options) : field.options;
+      /* When the backend's own setting is unknown, that is one of the choices. */
+      var options = field.usual === undefined && !field.off ? [[undefined, parts.about.backend + '\'s setting']].concat(field.options) : field.options;
       options = options.map(function (option) { return { value: option[0], label: option[1] }; });
       var dropdown = Dropdown.make(parts.head.appendChild(make('div', 'setting-select')), { id: parts.id, label: field.label, changed: set });
       return function (value) { dropdown.show(options, value); };
@@ -405,6 +424,7 @@
       if (on) last = value.value;
       box.checked = on;
       off.hidden = on;
+      off.textContent = value === undefined && field.varies ? 'Auto' : field.off;
       control.hidden = !on;
       if (slider) slider.hidden = !on;
       show(on ? value.value : last);
@@ -414,9 +434,10 @@
   /* Fills "root" with the fields. "source" has
 
        settings()     the settings that the fields show and change
-       given(key)     what LM Studio has for one by itself, if that is known
+       given(key)     what the backend has for one by itself, if that is known
        changed()      called after the visitor changed something
-       about          { context, threads, arguments, drafts } of the model
+       about          { backend, lacks, context, threads, arguments, drafts } of the
+                      model. "lacks" has the keys of what it does not take
 
      Returns a function that shows the settings again, after they changed elsewhere. */
   function fields(root, list, source) {
@@ -429,7 +450,7 @@
       var given = source.given(key);
       if (given !== undefined) return given;
       var field = list.find(function (other) { return other.key === key; });
-      return field && field.usual;
+      return field && (field.varies && source.about.backend !== 'LM Studio' ? undefined : field.usual);
     }
     function write(key, next) {
       if (next === undefined) delete source.settings()[key];
@@ -439,7 +460,7 @@
     function done() { refresh(); source.changed(); }
 
     list.forEach(function (field) {
-      if (field.available && !field.available(source.about)) return;
+      if (source.about.lacks.indexOf(field.key) > -1 || (field.available && !field.available(source.about))) return;
       var element = root.appendChild(make('div', 'setting'));
       if (!field.basic) element.classList.add('is-advanced');
       var head = element.appendChild(make('div', 'setting-head'));
@@ -463,8 +484,8 @@
 
       var undo = head.appendChild(make('button', 'setting-undo'));
       undo.type = 'button';
-      undo.title = 'Back to LM Studio\'s setting';
-      undo.setAttribute('aria-label', field.label + ': back to LM Studio\'s setting');
+      undo.title = 'Back to ' + source.about.backend + '\'s setting';
+      undo.setAttribute('aria-label', field.label + ': back to ' + source.about.backend + '\'s setting');
       undo.appendChild(UI.icon('undo', 'icon-sm'));
       head.appendChild(make('span', 'setting-gap'));
 
@@ -510,7 +531,8 @@
   }
 
   window.Settings = {
-    LOAD: LOAD,
+    /* By the backend of the model. */
+    LOAD: { 'LM Studio': LOAD, Strata: STRATA },
     DRAFTING: DRAFTING,
     REPLY: REPLY,
     fields: fields,

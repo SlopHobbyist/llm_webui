@@ -8,15 +8,13 @@ called on the page is in website/settings.js.
 
 import json
 import os
-import select
-import socket
-import threading
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from errors import ApiError
 from lmsocket import LmSocket
+from watch import hang_up_with
 
 # A large model takes minutes to load from a slow disk.
 LOAD_TIMEOUT = 900
@@ -58,13 +56,6 @@ def which(instance):
     return {"type": "query", "query": {"identifier": instance}}
 
 
-def check_load(settings, trusted):
-    if not isinstance(settings, dict) or not LOAD_SETTINGS.issuperset(settings):
-        raise ApiError(400, "The request makes no sense")
-    if ARGUMENTS in settings and not trusted:
-        raise ApiError(403, "Arguments for llama.cpp can only be set on the computer that runs backend/server.py")
-
-
 def reason(status, data):
     """LM Studio words an error in one of several ways."""
     try:
@@ -79,6 +70,8 @@ def reason(status, data):
 
 
 class LmStudio:
+    name = "LM Studio"
+
     def __init__(self, address):
         self.address = address.rstrip("/")
         url = urlsplit(self.address)
@@ -86,8 +79,6 @@ class LmStudio:
             raise ValueError("the address has to start with http://")
         self.host = url.hostname
         self.port = url.port or 80
-        # Two loads at once could each find that the model is not loaded yet.
-        self.loading = threading.Lock()
         # By the id of a loaded model, the settings that it was loaded with from here,
         # and what LM Studio made of them.
         self.asked = {}
@@ -179,6 +170,8 @@ class LmStudio:
             found.append({
                 "key": model["key"],
                 "name": model.get("display_name") or model["key"],
+                "backend": self.name,
+                "detail": model["key"],
                 "publisher": model.get("publisher") or "",
                 "parameters": model.get("params_string") or "",
                 "quantization": quantization.get("name") or "",
@@ -189,50 +182,44 @@ class LmStudio:
                 "vision": bool(can.get("vision")),
                 "tools": bool(can.get("trained_for_tool_use")),
                 "thinking": {"options": thinking.get("allowed_options") or [], "default": thinking.get("default")},
+                # The settings for a reply that it does not take, and what it is loaded with by itself.
+                "lacks": [],
+                "usual": {},
                 "loaded": [{"id": instance["id"], "context": (instance.get("config") or {}).get("context_length") or 0}
                            for instance in model.get("loaded_instances") or []],
             })
         return sorted(found, key=lambda model: model["name"].lower())
 
-    def load(self, key, settings, alone=True, again=False, trusted=False):
-        """Returns the id that a loaded model goes by. One that is loaded already
-        stays as it is, unless "again" is set. What "settings" leaves out is as LM
-        Studio has it for the model. "alone" unloads the other models first."""
-        if not isinstance(key, str):
+    def check_load(self, settings, trusted):
+        if not isinstance(settings, dict) or not LOAD_SETTINGS.issuperset(settings):
             raise ApiError(400, "The request makes no sense")
-        check_load(settings, trusted)
-        with self.loading:
-            models = self.models()
-            model = next((model for model in models if model["key"] == key), None)
-            if not model:
-                raise ApiError(404, f"LM Studio no longer has {key}")
-            if model["loaded"] and not again:
-                return {"id": model["loaded"][0]["id"]}
-            for other in models:
-                if other is model or alone:
-                    for instance in other["loaded"]:
-                        self.unload(instance["id"])
-            by_hand = {"llm.load.llama.autoFit": False} if BY_HAND.intersection(settings) else {}
-            with self.socket(timeout=LOAD_TIMEOUT) as link:
-                try:
-                    for news in link.follow("loadModel", {"modelKey": key,
-                                                          "loadConfigStack": layers({**settings, **by_hand})}):
-                        if news["type"] == "success":
-                            instance = news["info"]["identifier"]
-                            self.asked[instance] = (settings, by_name(
-                                link.call("getLoadConfig", {"specifier": which(instance)})))
-                            return {"id": instance}
-                except TimeoutError:
-                    raise ApiError(504, "LM Studio took too long to load the model") from None
-                except OSError:
-                    pass
-            raise ApiError(502, "LM Studio closed the connection")
+        if ARGUMENTS in settings and not trusted:
+            raise ApiError(403, "Arguments for llama.cpp can only be set on the computer that runs backend/server.py")
 
-    def estimate(self, key, settings, trusted=False):
+    def prepare(self, key, settings):
+        """There is nothing to find out before other models are unloaded."""
+
+    def load(self, key, settings):
+        """Returns the id that the loaded model goes by. What "settings" leaves out is
+        as LM Studio has it for the model."""
+        by_hand = {"llm.load.llama.autoFit": False} if BY_HAND.intersection(settings) else {}
+        with self.socket(timeout=LOAD_TIMEOUT) as link:
+            try:
+                for news in link.follow("loadModel", {"modelKey": key,
+                                                      "loadConfigStack": layers({**settings, **by_hand})}):
+                    if news["type"] == "success":
+                        instance = news["info"]["identifier"]
+                        self.asked[instance] = (settings, by_name(
+                            link.call("getLoadConfig", {"specifier": which(instance)})))
+                        return {"id": instance}
+            except TimeoutError:
+                raise ApiError(504, "LM Studio took too long to load the model") from None
+            except OSError:
+                pass
+        raise ApiError(502, "LM Studio closed the connection")
+
+    def estimate(self, key, settings):
         """The memory that a model would take, in bytes."""
-        if not isinstance(key, str):
-            raise ApiError(400, "The request makes no sense")
-        check_load(settings, trusted)
         # It only works out the context when the model is not fitted by itself.
         usage = self.call("estimateModelUsage", {
             "modelKey": key, "loadConfigStack": layers({**settings, "llm.load.llama.autoFit": False})})
@@ -284,33 +271,17 @@ class LmStudio:
             raise ApiError(400, "The request makes no sense")
         link = self.socket()
         uploads = []
-        over = threading.Event()
 
         def files():
             if not uploads:
                 uploads.append(self.socket("files", 60))
             return uploads[0]
 
-        def watch():
-            while not over.is_set():
-                try:
-                    if not select.select([client], [], [], 0.25)[0]:
-                        continue
-                    if client.recv(1, socket.MSG_PEEK):
-                        return
-                except (OSError, ValueError):
-                    pass
-                try:
-                    link.socket.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-                return
-
         def tell(piece):
             write(b"data: " + json.dumps(piece).encode() + b"\n\n")
 
         begun = False
-        threading.Thread(target=watch, daemon=True).start()
+        stop_watching = hang_up_with(client, link.socket)
         try:
             try:
                 history = self.history(body["messages"], files)
@@ -348,6 +319,6 @@ class LmStudio:
                 raise
             tell({"error": str(error)})
         finally:
-            over.set()
+            stop_watching()
             for connection in [link, *uploads]:
                 connection.close()

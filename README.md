@@ -2,11 +2,13 @@
 
 ## About
 
-Simple webui for "lm studio". For local use over LAN.
+Simple webui for "lm studio" and "strata". For local use over LAN.
 
-It has chats with any model in LM Studio: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab lists the models with what each can do (vision, tool use, reasoning), sorts them by size, last use and more, and loads and unloads them.
+It has chats with any model in LM Studio and any preset of Strata: streamed replies with Markdown, code and math, thinking, images and text files, several versions of a reply, and editing what was said. The Models tab lists the models with what each can do (vision, tool use, reasoning), sorts them by size, last use and more, and loads and unloads them.
 
 It has LM Studio's settings for loading a model (the gear above the chat, or the sliders icon in the Models tab) and for its replies (the options beside the chat), with presets. What you do not change stays as LM Studio has it.
+
+Presets of [Strata](https://github.com/Niko1221/Strata) are in the same list as the models. See [Strata](#strata) below.
 
 ## Running
 
@@ -17,22 +19,33 @@ It has LM Studio's settings for loading a model (the gear above the chat, or the
    ```
 
    If you already cloned it without the submodule, run `git submodule update --init` in it.
-2. Start the server in [LM Studio](https://lmstudio.ai/), in its Developer tab. It needs LM Studio 0.4 or later.
+2. Start the server in [LM Studio](https://lmstudio.ai/), in its Developer tab. It needs LM Studio 0.4 or later. With only Strata, there is nothing to start.
 3. Run `python backend/server.py` and open http://localhost:8001/. It needs Python 3.11 or later and nothing else.
 
-To use it from another device, open port 8001 at this computer's address. LM Studio itself does not have to be reachable from there, since this server passes everything on.
+To use it from another device, open port 8001 at this computer's address. LM Studio and Strata do not have to be reachable from there, since this server passes everything on.
 
 ## Settings
 
-If LM Studio is not on port 1234 of the same computer, copy `config.example.toml` to `config.toml` and change it there. Start the server again afterwards.
+If LM Studio is not on port 1234 of the same computer, or Strata is not found, copy `config.example.toml` to `config.toml` and change it there. Start the server again afterwards.
 
 | Setting | What it is | Default |
 | --- | --- | --- |
 | `lmstudio` | The address of LM Studio's server | `http://127.0.0.1:1234` |
+| `strata` | Strata's command, or the folder that it is installed in | `strata` |
 | `chats` | The folder that chats are saved in | `chats`, in this repository |
 | `port` | The port for this page | `8001` |
 
-`--lmstudio`, `--chats` and `--port` do the same for one run.
+`--lmstudio`, `--strata`, `--chats` and `--port` do the same for one run.
+
+## Strata
+
+Each preset that `strata launch --list-presets` shows is a model here. To add one, save it in a terminal, with `strata launch` or `--save-preset`.
+
+- Loading one runs `strata launch --preset NAME --no-tui`, and unloading it `strata launch --stop --preset NAME`. One that was started in a terminal shows as loaded, and can be used and unloaded as well.
+- Its load settings (the gear) go before those of the preset, which stays as it is. Setting Vision to Off is the same as `--vision off`.
+- "One model at a time" counts for LM Studio and Strata together. While it is off, a preset still replaces another one on the same port.
+- A preset with files that are not downloaded yet is not started from here. Start it in a terminal once.
+- Strata has to be on the computer that runs `backend/server.py`.
 
 ## Settings of a model
 

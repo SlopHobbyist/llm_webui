@@ -1,5 +1,5 @@
 /* Everything the page asks of backend/server.py, which keeps the chats and talks
-   to LM Studio. It knows nothing of the page: script.js calls window.Api and shows
+   to LM Studio and Strata. It knows nothing of the page: script.js calls window.Api and shows
    what comes back. */
 (function () {
   'use strict';
@@ -41,7 +41,9 @@
   /* LM Studio wraps an error of its engine in another one. */
   function reason(error) {
     var text = String(error && error.message || error);
-    var size = /"n_prompt_tokens":(\d+),"n_ctx":(\d+)/.exec(text);
+    /* LM Studio's and then Strata's. */
+    var size = /"n_prompt_tokens":(\d+),"n_ctx":(\d+)/.exec(text) ||
+      /prompt \((\d+) tokens\) leaves no room to answer in the context \((\d+)\)/.exec(text);
     if (size) {
       return 'This chat is ' + Number(size[1]).toLocaleString() + ' tokens long, and the model was loaded with room for ' +
         Number(size[2]).toLocaleString() + '. Load it with a longer context in the Models tab.';
@@ -50,19 +52,22 @@
     return inner ? inner[1] : text;
   }
 
-  /* Why a reply ended, as LM Studio calls it. */
-  var FINISH = { maxPredictedTokensReached: 'length', contextLengthReached: 'length', userStopped: 'stopped' };
+  /* Why a reply ended, as LM Studio and Strata call it. */
+  var FINISH = { length: 'length', maxPredictedTokensReached: 'length', contextLengthReached: 'length', userStopped: 'stopped' };
   var FAILED = { failed: 'LM Studio could not finish the reply', modelUnloaded: 'The model was unloaded' };
 
   window.Api = {
-    /* { address, threads, arguments, models }. "threads" is how many the computer has,
-       if that is known, and "arguments" whether llama.cpp's can be set from here.
+    /* { address, strata, threads, arguments, models, problems }. "address" is LM
+       Studio's, and "strata" whether that is installed. "threads" is how many the
+       computer has, if that is known, and "arguments" whether llama.cpp's can be set
+       from here. "problems" has what went wrong, for each backend that did not answer.
        backend/lmstudio.py has what is in a model. */
     models: function () { return get('/api/models'); },
     /* { load, asked, reply }: what a model was loaded with, the part of it that was
        asked for from here, and what its replies go by. settings.js has what is in them. */
     settings: function (id) { return get('/api/settings?' + new URLSearchParams({ id: id })); },
-    /* Takes { model, settings }, returns { gpu, total, fits }, the first two in bytes. */
+    /* Takes { model, settings }, returns { gpu, total, fits }, the first two in bytes.
+       Strata has { text, fits }, with what it says of it. */
     estimate: function (wanted) { return send('POST', '/api/estimate', wanted); },
     /* How long a text is for a loaded model: { tokens } */
     count: function (id, text) { return send('POST', '/api/count', { id: id, text: text }); },
@@ -110,7 +115,7 @@
           got(piece);
         });
       }
-      if (!done) throw new Error('The connection to LM Studio broke off before the reply was finished');
+      if (!done) throw new Error('The connection broke off before the reply was finished');
     }
   };
 })();

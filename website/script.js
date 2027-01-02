@@ -120,8 +120,8 @@
   var chat = null;
   var chats = [];
   var models = [];
-  /* What the server said along with the models: threads and arguments. */
-  var server = {};
+  /* What the server said along with the models: threads, arguments and problems. */
+  var server = { problems: [] };
   /* The reply that is being written: { chat, message, version, stage, stop, paint }.
      There is one at a time, and it goes on while another chat is open. */
   var running = null;
@@ -472,13 +472,15 @@
     markSections();
   }
 
-  /* What LM Studio has for the chat's model while that is loaded, as in Api.settings,
+  /* What the backend has for the chat's model while that is loaded, as in Api.settings,
      and which model that was. It is asked for once for each time a model is loaded. */
   var given = { load: {}, asked: {}, reply: {} };
   var givenFor = '';
-  /* What LM Studio has for it by itself, as far as that shows. */
-  function byItself(config) {
-    return function (key) { return key in config.asked ? undefined : config.load[key]; };
+  /* What the backend has for a model by itself, as far as that shows. */
+  function byItself(config, model) {
+    return function (key) {
+      return key in config.asked || config.load[key] === undefined ? model && model.usual[key] : config.load[key];
+    };
   }
   async function refreshGiven() {
     var model = findModel(chat.model);
@@ -500,10 +502,12 @@
   /* What the fields for a model have to know of it. */
   function aboutModel(model) {
     return {
+      backend: model ? model.backend : 'LM Studio',
+      lacks: model ? model.lacks : [],
       context: model ? model.context : 0,
       threads: server.threads,
       arguments: server.arguments,
-      drafts: models.filter(function (other) { return model && other.size < model.size; })
+      drafts: models.filter(function (other) { return model && other.backend === model.backend && other.size < model.size; })
     };
   }
 
@@ -544,6 +548,8 @@
 
   function showDrafting() {
     var model = findModel(chat.model);
+    /* Strata's presets say what drafts. */
+    find('[data-section="drafting"]').hidden = Boolean(model && model.backend !== 'LM Studio');
     var wanted = loadSettings(chat.model);
     var loaded = Boolean(model && model.loaded.length);
     /* Until it is known what the model was loaded with, there is nothing to compare. */
@@ -755,6 +761,7 @@
     var set = {};
     /* Without it the model does what it does by default. */
     if (model.thinking.options.indexOf(wanted) < 0) return set;
+    if (model.backend === 'Strata') return { 'strata.effort': wanted };
     var thinks = wanted !== 'off';
     set['llm.prediction.reasoning.enableThinking'] = thinks;
     /* The models that LM Studio has a page for can have settings of their own. */
@@ -783,20 +790,32 @@
         if (Boolean(model.loaded.length) !== kind[1]) return;
         options.push({
           value: model.key,
-          label: model.name + (model.parameters && model.name.indexOf(model.parameters) < 0 ? ' · ' + model.parameters : ''),
+          label: model.name + (model.parameters && model.name.indexOf(model.parameters) < 0 ? ' · ' + model.parameters : '') +
+            (model.backend === 'Strata' ? ' · Strata' : ''),
           group: kind[0]
         });
       });
     });
     if (!findModel(chat.model)) {
-      options.unshift({ value: chat.model, label: models.length && chat.model ? chat.model + ' (no longer there)' : 'Pick a model' });
+      options.unshift({ value: chat.model, label: models.length && chat.model ? nameOf(chat.model) + ' (not available)' : 'Pick a model' });
     }
     modelBox.show(options, chat.model);
     showModel();
   }
 
+  /* The name of a model that is not in the list. Strata's have it in their key. */
+  function nameOf(key) { return key.replace(/^strata:/, ''); }
+
+  /* A backend that does not answer only matters here if the chat's model could be one
+     of its own. The Models tab always says so. */
+  function showProblems() {
+    offline.hidden = !server.problems.length || Boolean(findModel(chat.model));
+    if (!offline.hidden) find('.banner-text', offline).textContent = server.problems.join('. ');
+  }
+
   /* All that depends on the model and on whether it is loaded. */
   function showModel() {
+    showProblems();
     var model = findModel(chat.model);
     var loaded = Boolean(model && model.loaded.length);
     var wait = Boolean(loading || (running && running.stage === 'load'));
@@ -915,9 +934,13 @@
         try {
           var answer = await Api.estimate({ model: asked.model.key, settings: allowed(asked.settings) });
           fits = answer.fits;
-          text = 'Estimated memory: ' + exact(answer.gpu) + ' on the GPU, ' + exact(answer.total) + ' in all' +
+          text = answer.text || 'Estimated memory: ' + exact(answer.gpu) + ' on the GPU, ' + exact(answer.total) + ' in all' +
             (fits ? '' : '. LM Studio may refuse that much');
-        } catch (e) { text = 'Estimated memory: unknown'; }
+        } catch (e) {
+          /* Strata says which setting it does not take. */
+          fits = !(asked && asked.model.backend === 'Strata');
+          text = fits ? 'Estimated memory: unknown' : e.message;
+        }
         if (mine !== count) return;
         loadMemory.textContent = text;
         loadMemory.classList.toggle('text-danger', !fits);
@@ -931,13 +954,13 @@
     var mine = asked = { model: model, settings: copyJson(saved) };
     var has = { load: {}, asked: {} };
     find('.dialog-title', loadDialog).textContent = model.name;
-    loadMemory.textContent = 'Estimated memory: working it out';
+    loadMemory.textContent = model.backend === 'Strata' ? 'Asking Strata about it' : 'Estimated memory: working it out';
     loadMemory.classList.remove('text-danger');
     loadRemember.checked = Object.keys(saved).length > 0;
     loadGo.textContent = model.loaded.length ? 'Reload model' : 'Load model';
-    var refresh = Settings.fields(find('.settings-list', loadDialog), Settings.LOAD, {
+    var refresh = Settings.fields(find('.settings-list', loadDialog), Settings.LOAD[model.backend], {
       settings: function () { return mine.settings; },
-      given: function (key) { return byItself(has)(key); },
+      given: function (key) { return byItself(has, model)(key); },
       changed: estimate,
       about: aboutModel(model)
     });
@@ -952,7 +975,7 @@
       mine.settings = Object.assign({}, loadRemember.checked ? {} : has.asked, mine.settings);
       refresh();
       estimate();
-    } catch (e) { /* The fields then show what LM Studio usually does. */ }
+    } catch (e) { /* The fields then show what the backend usually does. */ }
   }
 
   function goLoad() {
@@ -974,7 +997,7 @@
   find('[data-load-settings]').addEventListener('click', function () { askLoad(findModel(chat.model)); });
 
   /* --- The list of models --- */
-  /* When it was last loaded, by what LM Studio has of that, or used in a chat here. */
+  /* When it was last loaded, by what the backend has of that, or used in a chat here. */
   function usedAt(model) {
     return chats.reduce(function (latest, about) {
       return about.model === model.key ? Math.max(latest, about.updated) : latest;
@@ -1064,7 +1087,7 @@
     var wanted = modelSearch.value.toLowerCase().split(/[\s_.-]+/).filter(Boolean);
     var busyNow = loading || (running && running.stage === 'load' && running.chat.model);
     var shown = inOrder(models).filter(function (model) {
-      var about = (model.name + ' ' + model.key + ' ' + model.publisher + ' ' + model.parameters + ' ' + model.quantization).toLowerCase();
+      var about = (model.name + ' ' + model.key + ' ' + model.detail + ' ' + model.publisher + ' ' + model.parameters + ' ' + model.quantization).toLowerCase();
       return wanted.every(function (word) { return about.indexOf(word) > -1; });
     });
     showSorting();
@@ -1073,7 +1096,8 @@
     var loaded = models.filter(function (model) { return model.loaded.length; });
     unloadAll.disabled = !loaded.length || Boolean(busyNow);
     find('[data-models-status]').textContent = shown.length + (shown.length === 1 ? ' model' : ' models') +
-      (loaded.length ? ', ' + loaded.length + ' loaded' : ', none loaded');
+      (loaded.length ? ', ' + loaded.length + ' loaded' : ', none loaded') +
+      server.problems.map(function (problem) { return '. ' + problem; }).join('');
   }
 
   function modelRow(model, busyNow) {
@@ -1088,7 +1112,7 @@
     var name = find('.model-name', row);
     name.append(make('span', 'model-title', model.name));
     if (loaded) name.append(make('span', 'chip chip-success', 'Loaded, ' + room(loaded.context) + ' context'));
-    name.append(make('span', 'text-caption text-muted model-id', model.key));
+    name.append(make('span', 'text-caption text-muted model-id', model.detail));
 
     CAN.forEach(function (ability) {
       if (!ability.has(model)) return;
@@ -1121,20 +1145,22 @@
     try {
       var answer = await Api.models();
       models = answer.models;
-      server = { threads: answer.threads, arguments: answer.arguments };
+      server = { threads: answer.threads, arguments: answer.arguments, problems: answer.problems };
       find('[data-address]').textContent = answer.address;
-      offline.hidden = true;
+      find('[data-strata]').textContent = answer.strata ? 'installed' : 'not installed';
     } catch (error) {
       find('.banner-text', offline).textContent = error.message;
       offline.hidden = false;
+      /* So that the banner goes once there is an answer again. */
+      modelsBefore = '';
       return;
     }
     /* Drawing them again would take the focus from what is in them. */
-    var now = JSON.stringify([models, loading, running && running.stage]);
+    var now = JSON.stringify([models, server, loading, running && running.stage]);
     if (now === modelsBefore) return;
     modelsBefore = now;
     if (!chat) return;
-    /* The page opened before LM Studio did. */
+    /* The page opened before LM Studio did, or there were no presets yet. */
     if (!chat.model && !chat.messages.length) chat.model = newChat().model;
     fillModels();
     showThinking();
@@ -1413,7 +1439,7 @@
       .concat(text ? [{ type: 'text', text: text }] : []);
   }
 
-  /* The chat as LM Studio takes it. Most models want turns that alternate, so two
+  /* The chat as the backends take it. Most models want turns that alternate, so two
      in a row, which a deleted message leaves, become one. */
   function conversation(target, messages, sees) {
     var turns = [];
@@ -1433,11 +1459,18 @@
     return turns;
   }
 
+  /* Whether it can see images. Until it is loaded, that is up to what it will be
+     loaded with. */
+  function sees(model) {
+    var wanted = !model.loaded.length && loadSettings(model.key)['strata.vision'];
+    return wanted ? wanted !== 'off' : model.vision;
+  }
+
   function request(target, model, messages) {
-    return {
-      messages: conversation(target, messages, model.vision),
-      settings: Object.assign({}, target.options.set, thinkingSettings(model, target.options.thinking))
-    };
+    var set = Object.assign({}, target.options.set, thinkingSettings(model, target.options.thinking));
+    /* Set for another model, perhaps, and there is no field here to take it back. */
+    model.lacks.forEach(function (key) { delete set[key]; });
+    return { messages: conversation(target, messages, sees(model)), settings: set };
   }
 
   /* Without an index, it is a new reply at the end. With one, it is another version
@@ -1517,6 +1550,8 @@
       paint();
       var body = request(target, model, target.messages.slice(0, longer ? index + 1 : index));
       body.model = loaded.id;
+      /* Strata goes on better with what the model thought before. */
+      if (longer && version.thinking) body.messages[body.messages.length - 1].thinking = version.thinking;
       started = performance.now();
       await Api.reply(body, mine.stop.signal, function (piece) {
         if (piece.finish) {
@@ -1593,7 +1628,7 @@
       }));
     });
     var model = chat && findModel(chat.model);
-    if (model && !model.vision && attached.some(function (file) { return file.url; })) {
+    if (model && !sees(model) && attached.some(function (file) { return file.url; })) {
       attachedRow.appendChild(make('p', 'text-body-2 text-danger', model.name + ' cannot see images'));
     }
     attachedRow.hidden = !attached.length;
@@ -1707,7 +1742,7 @@
     composer.requestSubmit();
   });
 
-  /* --- Keeping up with LM Studio and other devices ------------------------------------------------------------- */
+  /* --- Keeping up with the backends and other devices ----------------------------------------------------------- */
   async function catchUp() {
     if (document.hidden) return;
     await Promise.all([refreshModels(), refreshChats()]);
